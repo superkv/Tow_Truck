@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Live Tracking</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+  <script src="https://js.pusher.com/8.4/pusher.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; }
+
+    /* ── Header ── */
+    #header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+      background: #16a34a; padding: 0 20px; height: 52px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #header-left  { display: flex; align-items: center; gap: 10px; }
+    #header-title { font-size: 15px; font-weight: 700; color: #fff; letter-spacing: 0.3px; }
+    #header-sub   { font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 1px; }
+    #live-badge {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(0,0,0,0.2); border-radius: 20px;
+      padding: 4px 10px; font-size: 12px; font-weight: 600; color: #fff;
+    }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #4ade80;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.85)} }
+
+    /* ── Map ── */
+    #map { position: fixed; top: 52px; left: 0; right: 0; bottom: 220px; z-index: 1; }
+
+    /* ── ETA badge over map ── */
+    #eta-badge {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: #fff; border-radius: 20px; padding: 6px 18px;
+      font-size: 13px; font-weight: 700; color: #111;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.22); z-index: 1001;
+      display: none; gap: 6px; align-items: center;
+    }
+    #eta-badge span { color: #16a34a; }
+
+    /* ── Stale GPS warning ── */
+    #stale-banner {
+      position: fixed; top: 52px; left: 0; right: 0; z-index: 1001;
+      background: #fbbf24; color: #78350f;
+      text-align: center; padding: 7px;
+      font-size: 12px; font-weight: 600; display: none;
+    }
+
+    /* ── Bottom card ── */
+    #bottom-card {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: #fff; border-radius: 20px 20px 0 0;
+      box-shadow: 0 -6px 32px rgba(0,0,0,0.14);
+      padding: 18px 20px 32px; height: 220px; z-index: 1000;
+    }
+    .drag-handle { width: 36px; height: 4px; border-radius: 2px; background: #e2e8f0; margin: 0 auto 16px; }
+    .driver-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+    .avatar {
+      width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      color: #fff; display: flex; align-items: center; justify-content: center;
+      font-size: 17px; font-weight: 700;
+    }
+    .driver-info h2 { font-size: 16px; font-weight: 700; color: #0f172a; }
+    .driver-info p  { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat-box { background: #f8fafc; border-radius: 10px; padding: 10px 12px; border: 1px solid #f1f5f9; }
+    .stat-label { font-size: 10px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-value { font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 3px; }
+    .stat-box a { color: #16a34a; text-decoration: none; }
+
+    /* ── Driver-only controls ── */
+    #btn-arrived {
+      width: 100%; padding: 14px; margin-top: 14px;
+      background: #16a34a; color: #fff; border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      display: none; transition: opacity 0.2s;
+    }
+    #btn-arrived:disabled { opacity: 0.5; cursor: not-allowed; }
+    #gps-status {
+      position: fixed; bottom: 228px; right: 16px; z-index: 1001;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      display: none; align-items: center; justify-content: center; font-size: 14px;
+    }
+
+    /* ── Completion screen ── */
+    #done-screen {
+      position: fixed; inset: 0; z-index: 2000; background: #16a34a;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      color: #fff; text-align: center; padding: 40px;
+    }
+    #done-screen .done-icon { font-size: 72px; margin-bottom: 20px; }
+    #done-screen h2 { font-size: 28px; font-weight: 800; margin-bottom: 10px; }
+    #done-screen p  { font-size: 16px; opacity: 0.85; line-height: 1.5; }
+
+    /* ── Arrived confirm modal ── */
+    #modal-overlay {
+      position: fixed; inset: 0; z-index: 1500; background: rgba(0,0,0,0.55);
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    #modal-overlay.show { display: flex; }
+    .modal-sheet {
+      background: #fff; border-radius: 24px 24px 0 0;
+      padding: 28px 24px 40px; width: 100%; max-width: 480px; text-align: center;
+    }
+    .modal-sheet h3 { font-size: 20px; font-weight: 800; color: #0f172a; margin-bottom: 8px; }
+    .modal-sheet p  { font-size: 14px; color: #64748b; margin-bottom: 28px; line-height: 1.5; }
+    .modal-actions { display: flex; gap: 12px; }
+    .modal-actions button { flex: 1; padding: 14px; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-confirm { background: #16a34a; color: #fff; }
+    .btn-cancel  { background: #f1f5f9; color: #475569; }
+
+    /* ═══════════════════════════════════════════════════════════════════════
+       MARKER ICONS — distinctive, Uber-style
+       ═══════════════════════════════════════════════════════════════════════ */
+
+    /* ── Driver: green circle + white tow truck SVG + heading arrow ────── */
+    .driver-icon-wrap {
+      position: relative; width: 52px; height: 52px;
+    }
+    .driver-icon-bg {
+      width: 52px; height: 52px;
+      background: #16a34a; border: 3px solid #fff; border-radius: 50%;
+      box-shadow: 0 3px 14px rgba(22,163,74,0.5);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .driver-icon-bg svg {
+      width: 28px; height: 28px; fill: #fff;
+      transition: transform 0.6s ease;
+      transform-origin: center center;
+    }
+    /* pulsing ring around driver to show it's live/moving */
+    .driver-icon-wrap::before {
+      content: '';
+      position: absolute; inset: -6px;
+      border: 2px solid rgba(22,163,74,0.4);
+      border-radius: 50%;
+      animation: driver-ring 2s ease-in-out infinite;
+    }
+    @keyframes driver-ring {
+      0%,100% { transform: scale(1); opacity: 0.6; }
+      50%     { transform: scale(1.15); opacity: 0; }
+    }
+
+    /* ── Customer: classic teardrop map pin (red) — unmistakable ─────── */
+    .customer-pin {
+      position: relative;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.35));
+    }
+    /* bounce animation on first appear */
+    .customer-pin.bounce { animation: pin-drop 0.6s ease-out; }
+    @keyframes pin-drop {
+      0%   { transform: translateY(-30px); opacity: 0; }
+      60%  { transform: translateY(4px); }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="header">
+    <div id="header-left">
+      <div>
+        <div id="header-title">RoadReady</div>
+        <div id="header-sub">Driver on the way</div>
+      </div>
+    </div>
+    <div id="live-badge"><div class="pulse-dot"></div>LIVE</div>
+  </div>
+
+  <div id="eta-badge"><span id="eta-min">—</span> min away</div>
+  <div id="stale-banner">&#9888; GPS signal lost — last update was over 20 seconds ago</div>
+  <div id="map"></div>
+
+  <div id="bottom-card">
+    <div class="drag-handle"></div>
+    <div class="driver-row">
+      <div class="avatar" id="avatar">?</div>
+      <div class="driver-info">
+        <h2 id="driver-name">Finding your driver…</h2>
+        <p  id="driver-sub">Connecting to dispatch</p>
+      </div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-box"><div class="stat-label">ETA</div><div class="stat-value" id="stat-eta">—</div></div>
+      <div class="stat-box"><div class="stat-label">Distance</div><div class="stat-value" id="stat-dist">—</div></div>
+      <div class="stat-box"><div class="stat-label">Call</div><div class="stat-value" id="stat-phone">—</div></div>
+    </div>
+    <button id="btn-arrived" onclick="openArrivedModal()">&#10003; I've Arrived</button>
+    <!-- F4: Customer cancel button — shown when job is cancellable -->
+    <button id="btn-cancel" onclick="openCancelModal()"
+      style="width:100%;padding:12px;margin-top:8px;background:transparent;color:#ef4444;
+             border:1px solid #ef4444;border-radius:12px;font-size:14px;font-weight:700;
+             cursor:pointer;display:none;transition:opacity 0.2s;">
+      ✕ Cancel My Request
+    </button>
+  </div>
+
+  <!-- F8: Loading / shop status overlay bar (shows under header during leg 2) -->
+  <div id="leg-status-bar" style="position:fixed;top:52px;left:0;right:0;z-index:1002;
+    background:#1e3a5f;color:#60a5fa;text-align:center;padding:7px;
+    font-size:12px;font-weight:700;display:none;"></div>
+
+  <div id="gps-status" title="GPS status"></div>
+
+  <div id="done-screen">
+    <div class="done-icon">&#9989;</div>
+    <h2 id="done-title">Job Complete</h2>
+    <p id="done-sub">Thank you for using RoadReady.<br>Drive safe!</p>
+  </div>
+
+  <!-- F4: Customer cancel confirmation modal -->
+  <div id="cancel-modal" style="position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,0.55);
+    display:none;align-items:flex-end;justify-content:center;">
+    <div style="background:#fff;border-radius:24px 24px 0 0;padding:28px 24px 40px;
+      width:100%;max-width:480px;text-align:center;">
+      <h3 style="font-size:20px;font-weight:800;color:#0f172a;margin-bottom:8px;">Cancel Your Request?</h3>
+      <p style="font-size:14px;color:#64748b;margin-bottom:28px;line-height:1.5;">
+        Your driver will be notified. This cannot be undone.
+      </p>
+      <div style="display:flex;gap:12px;">
+        <button onclick="closeCancelModal()" style="flex:1;padding:14px;border:none;border-radius:12px;
+          font-size:15px;font-weight:700;cursor:pointer;background:#f1f5f9;color:#475569;">
+          Keep my request
+        </button>
+        <button onclick="confirmCancel()" style="flex:1;padding:14px;border:none;border-radius:12px;
+          font-size:15px;font-weight:700;cursor:pointer;background:#ef4444;color:#fff;">
+          Yes, cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-overlay">
+    <div class="modal-sheet">
+      <h3>Mark Job as Complete?</h3>
+      <p>This will notify the customer that you've arrived and close the job.</p>
+      <div class="modal-actions">
+        <button class="btn-cancel"  onclick="closeModal()">Not yet</button>
+        <button class="btn-confirm" onclick="confirmArrived()">Yes, arrived</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const token  = params.get('token') || '';
+    const role   = params.get('role')  || 'customer';
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  STATE
+    // ═══════════════════════════════════════════════════════════════════════
+    let map            = null;
+    let driverMarker   = null;
+    let customerMarker = null;
+    let routeLine      = null;
+    let trackEs        = null;
+
+    // Smooth animation
+    let animFrame   = null;
+    let renderedLat = null, renderedLng = null;
+
+    // EMA GPS smoothing (kills jitter)
+    let emaLat = null, emaLng = null;
+    const EMA_ALPHA = 0.4;
+
+    // Bearing / heading
+    let prevSLat = null, prevSLng = null;
+    let currentHeading = 0;
+
+    // Route from OSRM — cached
+    let routeFetchedLat = null, routeFetchedLng = null;
+    let routeCoords     = [];    // [[lat,lng], ...] full polyline from OSRM
+    let osrmTotalDistM  = null;  // total route distance (m)
+    let osrmTotalDurS   = null;  // total route duration (s)
+
+    // Map fitted only once
+    let mapFitted = false;
+
+    const ANIM_MS    = 900; // match ~1s GPS interval — animation finishes before next fix
+    const ROUTE_DIST = 0.06; // km — re-fetch OSRM when driver moves 60m
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  UTILITIES
+    // ═══════════════════════════════════════════════════════════════════════
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371, p = Math.PI/180;
+      const dL = (lat2-lat1)*p, dN = (lng2-lng1)*p;
+      const a = Math.sin(dL/2)**2 + Math.cos(lat1*p)*Math.cos(lat2*p)*Math.sin(dN/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    function applyEma(lat, lng) {
+      if (emaLat === null) { emaLat = lat; emaLng = lng; }
+      else { emaLat = EMA_ALPHA*lat + (1-EMA_ALPHA)*emaLat; emaLng = EMA_ALPHA*lng + (1-EMA_ALPHA)*emaLng; }
+      return [emaLat, emaLng];
+    }
+
+    function calcBearing(lat1, lng1, lat2, lng2) {
+      const p = Math.PI/180;
+      const φ1 = lat1*p, φ2 = lat2*p, Δλ = (lng2-lng1)*p;
+      const y = Math.sin(Δλ)*Math.cos(φ2);
+      const x = Math.cos(φ1)*Math.sin(φ2) - Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+      return (Math.atan2(y, x)*180/Math.PI + 360) % 360;
+    }
+
+    // ── Road-following helpers ────────────────────────────────────────────
+    function nearestRouteIdx(lat, lng) {
+      let minD = Infinity, idx = 0;
+      for (let i = 0; i < routeCoords.length; i++) {
+        const d = (routeCoords[i][0]-lat)**2 + (routeCoords[i][1]-lng)**2;
+        if (d < minD) { minD = d; idx = i; }
+      }
+      return idx;
+    }
+
+    // Interpolate t (0–1) along polyline from routeCoords[fromIdx] to routeCoords[toIdx]
+    function lerpAlongPolyline(fromIdx, toIdx, t) {
+      if (fromIdx >= toIdx) return null;
+      let total = 0;
+      for (let i = fromIdx; i < toIdx; i++) {
+        total += haversineKm(routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+      }
+      if (total === 0) return routeCoords[toIdx];
+      const target = total * t;
+      let acc = 0;
+      for (let i = fromIdx; i < toIdx; i++) {
+        const seg = haversineKm(routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+        if (acc + seg >= target) {
+          const f = seg > 0 ? (target - acc) / seg : 0;
+          return [
+            routeCoords[i][0] + (routeCoords[i+1][0] - routeCoords[i][0]) * f,
+            routeCoords[i][1] + (routeCoords[i+1][1] - routeCoords[i][1]) * f,
+          ];
+        }
+        acc += seg;
+      }
+      return routeCoords[toIdx];
+    }
+
+    // ── Remaining road distance along the OSRM polyline ───────────────────
+    // Finds the closest route point to the driver, then sums the polyline
+    // segments from that point to the destination. Accurate road distance
+    // on every poll WITHOUT re-calling OSRM.
+    function remainingRouteKm(dLat, dLng) {
+      if (routeCoords.length < 2) return null;
+      let minD = Infinity, idx = 0;
+      for (let i = 0; i < routeCoords.length; i++) {
+        const d = (routeCoords[i][0]-dLat)**2 + (routeCoords[i][1]-dLng)**2;
+        if (d < minD) { minD = d; idx = i; }
+      }
+      let km = 0;
+      for (let i = idx; i < routeCoords.length - 1; i++) {
+        km += haversineKm(routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+      }
+      return km;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SMOOTH MARKER ANIMATION (requestAnimationFrame)
+    // ═══════════════════════════════════════════════════════════════════════
+    function animateTo(newLat, newLng) {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      const fromLat = renderedLat ?? newLat, fromLng = renderedLng ?? newLng;
+
+      const fromIdx  = routeCoords.length > 2 ? nearestRouteIdx(fromLat, fromLng) : -1;
+      const toIdx    = routeCoords.length > 2 ? nearestRouteIdx(newLat,  newLng)  : -1;
+      const useRoute = fromIdx >= 0 && toIdx > fromIdx;
+
+      const t0 = performance.now();
+      function step(now) {
+        const raw  = Math.min((now - t0) / ANIM_MS, 1);
+        const ease = raw < 0.5 ? 4*raw*raw*raw : 1 - (-2*raw+2)**3/2;
+
+        if (useRoute) {
+          const pt = lerpAlongPolyline(fromIdx, toIdx, ease);
+          if (pt) { renderedLat = pt[0]; renderedLng = pt[1]; }
+          else    { renderedLat = fromLat + (newLat-fromLat)*ease; renderedLng = fromLng + (newLng-fromLng)*ease; }
+
+          // Update truck heading from road direction (smooth rotation around curves)
+          const ni = nearestRouteIdx(renderedLat, renderedLng);
+          const nj = Math.min(ni + 3, routeCoords.length - 1);
+          if (ni !== nj) {
+            const rb = calcBearing(routeCoords[ni][0], routeCoords[ni][1], routeCoords[nj][0], routeCoords[nj][1]);
+            if (Math.abs(rb - currentHeading) > 4) {
+              currentHeading = rb;
+              const el = driverMarker?.getElement();
+              if (el) { const svg = el.querySelector('.driver-truck-svg'); if (svg) svg.style.transform = `rotate(${rb}deg)`; }
+            }
+          }
+        } else {
+          renderedLat = fromLat + (newLat-fromLat)*ease;
+          renderedLng = fromLng + (newLng-fromLng)*ease;
+        }
+
+        if (driverMarker) driverMarker.setLatLng([renderedLat, renderedLng]);
+        if (raw < 1) animFrame = requestAnimationFrame(step);
+        else animFrame = null;
+      }
+      animFrame = requestAnimationFrame(step);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  CUSTOM MAP ICONS
+    // ═══════════════════════════════════════════════════════════════════════
+
+    // Driver: green circle with tow truck SVG — heading rotates the truck
+    const driverIcon = L.divIcon({
+      className: '',
+      html: `<div class="driver-icon-wrap">
+               <div class="driver-icon-bg">
+                 <svg class="driver-truck-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                   <path d="M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zM18 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>
+                 </svg>
+               </div>
+             </div>`,
+      iconSize:   [52, 52],
+      iconAnchor: [26, 26],
+    });
+
+    // Customer: classic red teardrop map pin with white center dot
+    const customerIcon = L.divIcon({
+      className: '',
+      html: `<div class="customer-pin bounce">
+               <svg viewBox="0 0 30 42" width="36" height="50" xmlns="http://www.w3.org/2000/svg">
+                 <path d="M15 0C6.72 0 0 6.72 0 15c0 10.5 15 27 15 27s15-16.5 15-27C30 6.72 23.28 0 15 0z"
+                       fill="#ef4444" stroke="#fff" stroke-width="1.5"/>
+                 <circle cx="15" cy="14" r="5.5" fill="#fff"/>
+               </svg>
+             </div>`,
+      iconSize:   [36, 50],
+      iconAnchor: [18, 50],   // anchor at the pin tip (bottom center)
+    });
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  MAP INIT
+    // ═══════════════════════════════════════════════════════════════════════
+    map = L.map('map', { zoomControl: false, rotate: true, touchRotate: true, bearing: 0 }).setView([33.6, 73.1], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap', maxZoom: 19
+    }).addTo(map);
+
+    if (role === 'driver') {
+      document.getElementById('btn-arrived').style.display = 'block';
+      document.getElementById('gps-status').style.display  = 'flex';
+      document.getElementById('header-sub').textContent    = 'Driver view';
+      startDriverGps();
+    }
+    startTracking();
+    if (token) startPusher();
+
+    // ── Distance refresh every 5s from animated marker position ──────────────
+    setInterval(() => {
+      if (renderedLat == null || renderedLng == null) return;
+      const dest = currentLeg === 'shop' && shopLat ? { lat: shopLat, lng: shopLng } : customerMarker?.getLatLng();
+      if (!dest) return;
+      const roadKm = remainingRouteKm(renderedLat, renderedLng);
+      if (roadKm !== null) {
+        document.getElementById('stat-dist').textContent =
+          roadKm < 1 ? Math.round(roadKm * 1000) + 'm' : roadKm.toFixed(1) + ' km';
+      }
+    }, 5000);
+
+    // ── ETA re-fetch from OSRM every 10s (Uber recalculates ~10s) ────────────
+    setInterval(() => {
+      if (renderedLat == null || renderedLng == null) return;
+      const dest = currentLeg === 'shop' && shopLat
+        ? { lat: shopLat, lng: shopLng }
+        : customerMarker?.getLatLng();
+      if (!dest) return;
+      routeFetchedLat = null; routeFetchedLng = null;
+      maybeDrawRoute(renderedLat, renderedLng, dest.lat, dest.lng);
+    }, 10000);
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SSE TRACKING (replaces 1.5s polling)
+    // ═══════════════════════════════════════════════════════════════════════
+    // F8: track current leg and shop destination
+    let currentLeg = 'pickup';
+    let shopMarker = null;
+    let shopLat    = null, shopLng = null, shopName = null;
+
+    function processGpsData(data) {
+      if (!data.ok && !data.status) return;
+      if (data.status === 'completed' || data.status === 'arrived_at_shop') { showDone(data); return; }
+
+      // ── F4: Cancel button visibility ──────────────────────────────────
+      const cancellableStatuses = ['offered', 'accepted', 'en_route', 'en_route_to_customer'];
+      const cancelBtn = document.getElementById('btn-cancel');
+      if (cancelBtn) cancelBtn.style.display = cancellableStatuses.includes(data.status) ? 'block' : 'none';
+
+      // ── F8: Leg status bar ────────────────────────────────────────────
+      const leg = data.leg || 'pickup';
+      if (leg !== currentLeg) { currentLeg = leg; updateLegHeader(data.status, data.destination_name); }
+      updateLegStatusBar(data.status, data.destination_name);
+
+      // ── Driver marker ─────────────────────────────────────────────────
+      const rawLat = parseFloat(data.lat || 0);
+      const rawLng = parseFloat(data.lng || 0);
+      if (rawLat && rawLng) {
+        updateDriverMarker(rawLat, rawLng);
+        document.getElementById('stale-banner').style.display = 'none';
+        resetStaleTimer();
+      }
+
+      // ── Customer marker (once) ────────────────────────────────────────
+      const cLat = parseFloat(data.customer_lat || 0);
+      const cLng = parseFloat(data.customer_lng || 0);
+      if (cLat && cLng && !customerMarker) {
+        customerMarker = L.marker([cLat, cLng], { icon: customerIcon, zIndexOffset: 500 }).addTo(map);
+      }
+
+      // ── F8: Shop marker (leg 2) ───────────────────────────────────────
+      if (data.destination_lat && data.destination_lng) {
+        const dLat = parseFloat(data.destination_lat);
+        const dLng = parseFloat(data.destination_lng);
+        if (!shopMarker || shopLat !== dLat || shopLng !== dLng) {
+          shopLat = dLat; shopLng = dLng; shopName = data.destination_name;
+          if (shopMarker) map.removeLayer(shopMarker);
+          const shopIcon = L.divIcon({
+            className: '',
+            html: `<div style="display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.4))">
+                     <div style="background:#2563eb;color:#fff;font-size:9px;font-weight:800;
+                       padding:2px 6px;border-radius:4px;white-space:nowrap;margin-bottom:3px">
+                       ${shopName ? shopName.slice(0,18) : 'SHOP'}
+                     </div>
+                     <svg viewBox="0 0 30 42" width="36" height="50" xmlns="http://www.w3.org/2000/svg">
+                       <path d="M15 0C6.72 0 0 6.72 0 15c0 10.5 15 27 15 27s15-16.5 15-27C30 6.72 23.28 0 15 0z"
+                             fill="#2563eb" stroke="#fff" stroke-width="1.5"/>
+                       <circle cx="15" cy="14" r="5.5" fill="#fff"/>
+                     </svg>
+                   </div>`,
+            iconSize: [60, 60], iconAnchor: [18, 50],
+          });
+          shopMarker = L.marker([dLat, dLng], { icon: shopIcon, zIndexOffset: 600 }).addTo(map);
+        }
+      }
+
+      // ── Route: destination switches to shop in leg 2 ──────────────────
+      const destLat = leg === 'shop' && shopLat ? shopLat : cLat;
+      const destLng = leg === 'shop' && shopLng ? shopLng : cLng;
+      if (rawLat && rawLng && destLat && destLng) maybeDrawRoute(rawLat, rawLng, destLat, destLng);
+
+      // ── Fit map ONCE ──────────────────────────────────────────────────
+      if (!mapFitted && driverMarker && customerMarker) {
+        mapFitted = true;
+        const grp = routeLine
+          ? L.featureGroup([driverMarker, customerMarker, routeLine])
+          : L.featureGroup([driverMarker, customerMarker]);
+        map.fitBounds(grp.getBounds().pad(0.3), { animate: true, duration: 0.8 });
+      }
+
+      // ── Bottom card with road distance + live ETA ─────────────────────
+      updateCard(data, emaLat ?? rawLat, emaLng ?? rawLng, destLat, destLng);
+    }
+
+    function updateLegHeader(status, destinationName) {
+      const sub = document.getElementById('header-sub');
+      if (!sub) return;
+      if (status === 'loading' || status === 'arrived_at_customer') sub.textContent = 'Loading your vehicle…';
+      else if (status === 'en_route_to_shop') sub.textContent = destinationName ? `En Route to ${destinationName}` : 'En Route to Shop';
+    }
+
+    function updateLegStatusBar(status, destinationName) {
+      const bar = document.getElementById('leg-status-bar');
+      if (!bar) return;
+      const msgs = {
+        arrived_at_customer: '🔧 Driver is loading your vehicle…',
+        loading:             '🔧 Loading vehicle onto truck…',
+        en_route_to_shop:    destinationName ? `🚛 En route to ${destinationName}` : '🚛 En route to service shop',
+        arrived_at_shop:     destinationName ? `✅ Arrived at ${destinationName}` : '✅ Arrived at service shop',
+      };
+      if (msgs[status]) { bar.textContent = msgs[status]; bar.style.display = 'block'; }
+      else bar.style.display = 'none';
+    }
+
+    function startTracking() {
+      if (!token) return;
+      trackEs = new EventSource(`/api/stream?type=track&token=${encodeURIComponent(token)}`);
+      trackEs.onmessage = e => {
+        try { processGpsData(JSON.parse(e.data)); } catch {}
+      };
+      trackEs.onerror = () => {}; // EventSource auto-reconnects every 8s
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  UPDATE DRIVER MARKER (EMA → animate → heading)
+    // ═══════════════════════════════════════════════════════════════════════
+    function updateDriverMarker(rawLat, rawLng) {
+      const [sLat, sLng] = applyEma(rawLat, rawLng);
+
+      if (prevSLat !== null) {
+        const moved = haversineKm(prevSLat, prevSLng, sLat, sLng) * 1000;
+        if (moved > 5) {
+          currentHeading = calcBearing(prevSLat, prevSLng, sLat, sLng);
+          rotateDriverIcon(currentHeading);
+        }
+      }
+      prevSLat = sLat; prevSLng = sLng;
+
+      if (!driverMarker) {
+        driverMarker = L.marker([sLat, sLng], { icon: driverIcon, zIndexOffset: 1000 }).addTo(map);
+        renderedLat = sLat; renderedLng = sLng;
+      } else {
+        animateTo(sLat, sLng);
+      }
+    }
+
+    function rotateDriverIcon(deg) {
+      const el = driverMarker?.getElement();
+      if (!el) return;
+      const svg = el.querySelector('.driver-truck-svg');
+      if (svg) svg.style.transform = `rotate(${deg}deg)`;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  ROUTE (OSRM) — cached, stores polyline for live distance calc
+    // ═══════════════════════════════════════════════════════════════════════
+    async function maybeDrawRoute(dLat, dLng, cLat, cLng) {
+      if (routeFetchedLat !== null) {
+        const moved = haversineKm(dLat, dLng, routeFetchedLat, routeFetchedLng);
+        if (moved < ROUTE_DIST) return;
+      }
+      routeFetchedLat = dLat; routeFetchedLng = dLng;
+
+      try {
+        const url  = `https://router.project-osrm.org/route/v1/driving/${dLng},${dLat};${cLng},${cLat}?overview=full&geometries=geojson`;
+        const res  = await fetch(url);
+        const data = await res.json();
+        if (!data.routes?.[0]) return;
+
+        const route = data.routes[0];
+        osrmTotalDistM = route.distance;   // meters
+        osrmTotalDurS  = route.duration;   // seconds
+
+        // Store coordinates for live remaining-distance calculation
+        routeCoords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+
+        const latlngs = routeCoords;
+        if (routeLine) {
+          routeLine.setLatLngs(latlngs);
+        } else {
+          routeLine = L.polyline(latlngs, {
+            color: '#4338ca', weight: 5, opacity: 0.8,
+            lineCap: 'round', lineJoin: 'round',
+            dashArray: '12 6'
+          }).addTo(map);
+        }
+      } catch {}
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  BOTTOM CARD — uses road distance + road ETA
+    // ═══════════════════════════════════════════════════════════════════════
+    function updateCard(data, dLat, dLng, cLat, cLng) {
+      const name  = data.driver_name || 'Driver';
+      const phone = String(data.driver_phone || '');
+
+      document.getElementById('avatar').textContent     = name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
+      document.getElementById('driver-name').textContent = name;
+      document.getElementById('driver-sub').textContent  = data.issue_type || 'Tow truck dispatched';
+      document.getElementById('stat-phone').innerHTML    = phone ? `<a href="tel:${phone}">${phone.slice(-4)}</a>` : '—';
+
+      // ── Road distance (from OSRM polyline) ──────────────────────────────
+      const roadKm = remainingRouteKm(dLat, dLng);
+      if (roadKm !== null) {
+        document.getElementById('stat-dist').textContent =
+          roadKm < 1 ? Math.round(roadKm * 1000) + 'm' : roadKm.toFixed(1) + ' km';
+      } else if (dLat && dLng && cLat && cLng) {
+        // Fallback: Haversine (before first OSRM response)
+        const hav = haversineKm(dLat, dLng, cLat, cLng);
+        document.getElementById('stat-dist').textContent =
+          hav < 1 ? Math.round(hav * 1000) + 'm' : hav.toFixed(1) + ' km';
+      }
+
+      // ── Live ETA (from road distance ÷ OSRM avg speed) ─────────────────
+      if (roadKm !== null && osrmTotalDistM && osrmTotalDurS) {
+        // OSRM average speed for this route
+        const avgSpeedKmS = (osrmTotalDistM / 1000) / osrmTotalDurS;
+        const etaSec = avgSpeedKmS > 0 ? roadKm / avgSpeedKmS : 0;
+        const etaMin = Math.max(1, Math.ceil(etaSec / 60));
+        document.getElementById('stat-eta').textContent    = etaMin + ' min';
+        document.getElementById('eta-min').textContent      = etaMin;
+        document.getElementById('eta-badge').style.display  = 'flex';
+      } else {
+        const etaRaw = String(data.eta_minutes || '');
+        document.getElementById('stat-eta').textContent = etaRaw ? etaRaw.replace(/ min$/i, '') + ' min' : '—';
+        if (etaRaw) {
+          document.getElementById('eta-min').textContent     = etaRaw.replace(/ min$/i, '');
+          document.getElementById('eta-badge').style.display = 'flex';
+        }
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  DRIVER GPS PUSH
+    // ═══════════════════════════════════════════════════════════════════════
+    let lastPushMs = 0;
+    function startDriverGps() {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.watchPosition(
+        pos => {
+          const now = Date.now();
+          if (now - lastPushMs < 900) return;
+          lastPushMs = now;
+          pushGps(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => setGpsDot(false),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 3000 }
+      );
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+    }
+
+    async function pushGps(lat, lng) {
+      try {
+        await fetch('/api/gps', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'update', token, lat, lng, role, driver_id: params.get('driver_id') || token })
+        });
+        setGpsDot(true);
+        updateDriverMarker(lat, lng);
+      } catch { setGpsDot(false); }
+    }
+
+    function setGpsDot(ok) { document.getElementById('gps-status').textContent = ok ? '\u{1F7E2}' : '\u{1F534}'; }
+
+    // ── Stale timer ───────────────────────────────────────────────────────
+    let staleTimeout = null;
+    function resetStaleTimer() {
+      clearTimeout(staleTimeout);
+      staleTimeout = setTimeout(() => { document.getElementById('stale-banner').style.display = 'block'; }, 20000);
+    }
+
+    // ── Arrived flow (driver-only) ────────────────────────────────────────────
+    function openArrivedModal()  { document.getElementById('modal-overlay').classList.add('show'); }
+    function closeModal()        { document.getElementById('modal-overlay').classList.remove('show'); }
+    async function confirmArrived() {
+      closeModal();
+      document.getElementById('btn-arrived').disabled = true;
+      try {
+        await fetch('/api/gps', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'complete', token, role })
+        });
+      } catch {}
+      showDone();
+    }
+
+    // ── F4: Customer cancel flow ──────────────────────────────────────────────
+    function openCancelModal()  { document.getElementById('cancel-modal').style.display = 'flex'; }
+    function closeCancelModal() { document.getElementById('cancel-modal').style.display = 'none'; }
+    async function confirmCancel() {
+      closeCancelModal();
+      const cancelBtn = document.getElementById('btn-cancel');
+      if (cancelBtn) { cancelBtn.disabled = true; cancelBtn.textContent = 'Cancelling…'; }
+      try {
+        const res  = await fetch('/api/admin?type=cancel-job', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ token, reason: 'customer_cancel' }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (trackEs) { trackEs.close(); trackEs = null; }
+          const doneTitle = document.getElementById('done-title');
+          const doneSub   = document.getElementById('done-sub');
+          if (doneTitle) doneTitle.textContent = 'Request Cancelled';
+          if (doneSub)   doneSub.textContent   = 'Your tow request has been cancelled.';
+          document.getElementById('done-screen').style.display = 'flex';
+        } else {
+          if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.textContent = '✕ Cancel My Request'; }
+          alert(data.error || 'Could not cancel. Please try again.');
+        }
+      } catch {
+        if (cancelBtn) { cancelBtn.disabled = false; cancelBtn.textContent = '✕ Cancel My Request'; }
+      }
+    }
+
+    function showDone(data) {
+      if (trackEs) { trackEs.close(); trackEs = null; }
+      // F8: Show shop name if arriving at shop
+      if (data?.destination_name || shopName) {
+        const title = document.getElementById('done-title');
+        const sub   = document.getElementById('done-sub');
+        const name  = data?.destination_name || shopName;
+        if (title) title.textContent = `Arrived at ${name}`;
+        if (sub)   sub.textContent   = `Your vehicle is at ${name}. Thank you for choosing RoadReady!`;
+      }
+      document.getElementById('done-screen').style.display = 'flex';
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  PUSHER WebSocket (Phase 3) — real-time GPS, no 8s reconnect gap
+    //  Falls back to EventSource if Pusher is not configured
+    // ═══════════════════════════════════════════════════════════════════════
+    async function startPusher() {
+      try {
+        const res = await fetch('/api/admin?type=pusher-config');
+        const cfg = await res.json();
+        if (!cfg.key || !cfg.cluster) return; // Pusher not configured — SSE fallback handles it
+
+        const pusher  = new Pusher(cfg.key, { cluster: cfg.cluster });
+        const channel = pusher.subscribe('job-' + token);
+
+        channel.bind('gps-update', data => {
+          if (!data.lat || !data.lng) return;
+          updateDriverMarker(parseFloat(data.lat), parseFloat(data.lng));
+          document.getElementById('stale-banner').style.display = 'none';
+          resetStaleTimer();
+          // Update ETA badge if Pusher carries it
+          if (data.eta_minutes) {
+            document.getElementById('eta-min').textContent     = data.eta_minutes;
+            document.getElementById('eta-badge').style.display = 'flex';
+            document.getElementById('stat-eta').textContent    = data.eta_minutes + ' min';
+          }
+          if (data.driver_name) {
+            const name = data.driver_name;
+            document.getElementById('driver-name').textContent = name;
+            document.getElementById('avatar').textContent = name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() || '?';
+          }
+        });
+      } catch {}
+    }
+  </script>
+</body>
+</html>

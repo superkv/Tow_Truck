@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Sign Up</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%; background: #0f172a;
+      font-family: system-ui, -apple-system, sans-serif; color: #f1f5f9;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+
+    .card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 16px;
+      padding: 40px 36px; width: 100%; max-width: 420px;
+    }
+    .logo { font-size: 22px; font-weight: 800; color: #4ade80; margin-bottom: 6px; }
+    .tagline { font-size: 13px; color: #64748b; margin-bottom: 32px; }
+
+    h1 { font-size: 20px; font-weight: 700; margin-bottom: 24px; }
+
+    label { display: block; font-size: 12px; font-weight: 600; color: #94a3b8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 10px;
+      background: #0f172a; border: 1px solid #334155; color: #f1f5f9;
+      font-size: 14px; margin-bottom: 18px; outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus { border-color: #16a34a; }
+    input::placeholder { color: #475569; }
+
+    .plan-note {
+      background: rgba(74,222,128,0.08); border: 1px solid rgba(74,222,128,0.2);
+      border-radius: 10px; padding: 12px 14px; font-size: 12px; color: #86efac;
+      margin-bottom: 24px; line-height: 1.5;
+    }
+    .plan-note strong { color: #4ade80; }
+
+    button {
+      width: 100%; padding: 14px; background: #16a34a; color: #fff;
+      border: none; border-radius: 10px; font-size: 15px; font-weight: 700;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    button:hover:not(:disabled) { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .msg {
+      margin-top: 16px; padding: 12px 14px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; display: none; text-align: center;
+    }
+    .msg.success { background: rgba(74,222,128,0.1); color: #4ade80; border: 1px solid rgba(74,222,128,0.2); }
+    .msg.error   { background: rgba(248,113,113,0.1); color: #f87171; border: 1px solid rgba(248,113,113,0.2); }
+
+    .footer { margin-top: 24px; text-align: center; font-size: 12px; color: #475569; }
+    .footer a { color: #16a34a; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">RoadReady</div>
+    <div class="tagline">AI-powered tow truck dispatch</div>
+
+    <h1>Create your company</h1>
+
+    <label for="company_name">Company Name</label>
+    <input id="company_name" type="text" placeholder="Acme Towing" autocomplete="organization" />
+
+    <label for="phone">Admin Phone Number</label>
+    <input id="phone" type="tel" placeholder="+1 555 000 0000" autocomplete="tel" />
+
+    <div class="plan-note">
+      <strong>Starter plan — free to try</strong><br>
+      Includes up to 3 drivers. You'll receive a welcome SMS with your login link.
+    </div>
+
+    <button id="btn" onclick="submit()">Create Account</button>
+    <div class="msg" id="msg"></div>
+
+    <div class="footer">
+      Already have an account? <a href="/admin">Sign in →</a>
+    </div>
+  </div>
+
+  <script>
+    async function submit() {
+      const company_name = document.getElementById('company_name').value.trim();
+      const phone        = document.getElementById('phone').value.trim();
+      const btn          = document.getElementById('btn');
+      const msg          = document.getElementById('msg');
+
+      if (!company_name || !phone) {
+        showMsg('Please fill in both fields.', 'error');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Creating…';
+      hideMsg();
+
+      try {
+        const res  = await fetch('/api/admin?type=onboard', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ company_name, phone }),
+        });
+        const data = await res.json();
+
+        if (data.ok) {
+          showMsg('✓ Account created! Check your phone for a welcome SMS with your login link.', 'success');
+          btn.textContent = 'Account Created';
+        } else {
+          showMsg(data.error || 'Something went wrong. Please try again.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Create Account';
+        }
+      } catch {
+        showMsg('Network error. Please check your connection and try again.', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+      }
+    }
+
+    function showMsg(text, type) {
+      const el = document.getElementById('msg');
+      el.textContent = text;
+      el.className   = 'msg ' + type;
+      el.style.display = 'block';
+    }
+    function hideMsg() {
+      document.getElementById('msg').style.display = 'none';
+    }
+
+    // Submit on Enter key
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter') submit();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady Driver — Sign In</title>
+  <link rel="manifest" href="/manifest.json" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; background: #0f172a;
+      font-family: system-ui, -apple-system, sans-serif; color: #f1f5f9;
+    }
+    .page {
+      min-height: 100vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; padding: 24px;
+    }
+    .logo { font-size: 48px; margin-bottom: 8px; }
+    h1 { font-size: 26px; font-weight: 800; color: #f1f5f9; }
+    .sub { font-size: 14px; color: #64748b; margin-top: 4px; margin-bottom: 36px; }
+    .card {
+      width: 100%; max-width: 360px;
+      background: #1e293b; border-radius: 16px; padding: 28px;
+    }
+    label { font-size: 13px; font-weight: 600; color: #94a3b8; display: block; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 14px 16px; border-radius: 10px; border: 1.5px solid #334155;
+      background: #0f172a; color: #f1f5f9; font-size: 16px; outline: none;
+      transition: border-color 0.2s;
+    }
+    input:focus { border-color: #16a34a; }
+    .field { margin-bottom: 20px; }
+    button {
+      width: 100%; padding: 16px; border-radius: 12px; border: none;
+      background: #16a34a; color: #fff; font-size: 17px; font-weight: 700;
+      cursor: pointer; min-height: 52px; transition: background 0.2s;
+    }
+    button:active { background: #15803d; }
+    button:disabled { background: #334155; cursor: not-allowed; }
+    .error {
+      margin-top: 16px; padding: 12px 16px; border-radius: 10px;
+      background: rgba(239,68,68,0.12); color: #f87171;
+      font-size: 14px; text-align: center; display: none;
+    }
+    .divider {
+      display: flex; align-items: center; gap: 10px;
+      margin: 20px 0; color: #475569; font-size: 13px;
+    }
+    .divider::before, .divider::after {
+      content: ''; flex: 1; height: 1px; background: #334155;
+    }
+    .btn-secondary {
+      background: transparent; border: 1.5px solid #334155;
+      color: #94a3b8; font-size: 15px; font-weight: 600;
+      margin-top: 0;
+    }
+    .btn-secondary:active { background: #1e293b; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="logo">🚛</div>
+    <h1>RoadReady</h1>
+    <p class="sub">Driver Portal</p>
+
+    <div class="card">
+      <div class="field">
+        <label for="phone">Phone Number</label>
+        <input id="phone" type="tel" placeholder="+1 (916) 555-0100" autocomplete="tel" />
+      </div>
+      <div class="field">
+        <label for="pin">PIN</label>
+        <input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" />
+      </div>
+      <button id="btn" onclick="signIn()">Sign In</button>
+      <div class="divider">or</div>
+      <button class="btn-secondary" id="otp-btn" onclick="startOtp()">Sign in with SMS Code</button>
+      <div id="error" class="error"></div>
+    </div>
+
+    <!-- OTP modal -->
+    <div id="otp-card" class="card" style="display:none;margin-top:16px;width:100%;max-width:360px;">
+      <div id="otp-step1">
+        <div class="field">
+          <label for="otp-phone">Phone Number</label>
+          <input id="otp-phone" type="tel" placeholder="+1 (916) 555-0100" autocomplete="tel" />
+        </div>
+        <button id="otp-send-btn" onclick="sendOtp()">Send SMS Code</button>
+      </div>
+      <div id="otp-step2" style="display:none;">
+        <div class="field">
+          <label for="otp-code">6-Digit Code</label>
+          <input id="otp-code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
+        </div>
+        <button id="otp-verify-btn" onclick="verifyOtp()">Verify Code</button>
+        <div style="margin-top:12px;text-align:center;">
+          <a href="#" onclick="resetOtp()" style="color:#64748b;font-size:13px;">Use different number</a>
+        </div>
+      </div>
+      <div id="otp-error" class="error"></div>
+    </div>
+  </div>
+
+  <script>
+    // Register service worker for push notifications
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    // If already logged in, skip straight to home
+    if (localStorage.getItem('rr_token')) {
+      location.href = '/driver/home';
+    }
+
+    async function signIn() {
+      const phone = document.getElementById('phone').value.trim();
+      const pin   = document.getElementById('pin').value.trim();
+      const btn   = document.getElementById('btn');
+      const err   = document.getElementById('error');
+
+      if (!phone || !pin) { showError('Enter phone and PIN'); return; }
+
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      err.style.display = 'none';
+
+      try {
+        const res = await fetch('/api/driver-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ driver_id: phone, pin }),
+        });
+        const data = await res.json();
+
+        if (!data.ok) { showError(data.error || 'Invalid credentials'); return; }
+
+        localStorage.setItem('rr_token',         data.token);
+        localStorage.setItem('rr_refresh_token', data.refresh_token || '');
+        localStorage.setItem('rr_driver',        data.driver_name);
+        localStorage.setItem('rr_phone',         data.driver_id);
+        location.href = '/driver/home';
+      } catch {
+        showError('Network error — try again');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    // ── OTP flow ─────────────────────────────────────────────────────────
+    function startOtp() {
+      document.querySelector('.card').style.display = 'none';
+      document.getElementById('otp-card').style.display = 'block';
+    }
+
+    function resetOtp() {
+      document.getElementById('otp-step1').style.display = 'block';
+      document.getElementById('otp-step2').style.display = 'none';
+      document.getElementById('otp-error').style.display = 'none';
+    }
+
+    async function sendOtp() {
+      const phone = document.getElementById('otp-phone').value.trim();
+      if (!phone) { showOtpError('Enter phone number'); return; }
+      const btn = document.getElementById('otp-send-btn');
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res  = await fetch('/api/auth', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'request_otp', phone }),
+        });
+        const data = await res.json();
+        if (!data.ok) { showOtpError(data.error || 'Failed to send code'); return; }
+        document.getElementById('otp-step1').style.display = 'none';
+        document.getElementById('otp-step2').style.display = 'block';
+        document.getElementById('otp-error').style.display = 'none';
+      } catch { showOtpError('Network error — try again'); }
+      finally { btn.disabled = false; btn.textContent = 'Send SMS Code'; }
+    }
+
+    async function verifyOtp() {
+      const phone = document.getElementById('otp-phone').value.trim();
+      const code  = document.getElementById('otp-code').value.trim();
+      if (!code) { showOtpError('Enter the 6-digit code'); return; }
+      const btn = document.getElementById('otp-verify-btn');
+      btn.disabled = true; btn.textContent = 'Verifying…';
+      try {
+        const res  = await fetch('/api/auth', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'verify_otp', phone, code }),
+        });
+        const data = await res.json();
+        if (!data.ok) { showOtpError(data.error || 'Invalid code'); return; }
+        localStorage.setItem('rr_token',         data.token);
+        localStorage.setItem('rr_refresh_token', data.refresh_token || '');
+        localStorage.setItem('rr_driver',        data.driver_name);
+        localStorage.setItem('rr_phone',         data.driver_id);
+        location.href = '/driver/home';
+      } catch { showOtpError('Network error — try again'); }
+      finally { btn.disabled = false; btn.textContent = 'Verify Code'; }
+    }
+
+    function showOtpError(msg) {
+      const el = document.getElementById('otp-error');
+      el.textContent = msg; el.style.display = 'block';
+    }
+
+    // Allow Enter key to submit
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter') signIn();
+    });
+  </script>
+</body>
+</html>

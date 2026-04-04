@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Home</title>
+  <link rel="manifest" href="/manifest.json" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .header {
+      background: #1e293b; padding: 16px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid #334155;
+    }
+    .header-name { font-size: 17px; font-weight: 700; }
+    .header-sub  { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .sign-out { font-size: 13px; color: #64748b; text-decoration: none; padding: 6px 12px;
+      border: 1px solid #334155; border-radius: 8px; }
+    .page { padding: 24px 20px; }
+
+    /* Status toggle */
+    .status-btn {
+      width: 100%; min-height: 80px; border-radius: 16px; border: none;
+      font-size: 20px; font-weight: 800; cursor: pointer; transition: background 0.25s;
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+      margin-bottom: 20px;
+    }
+    .status-btn.available  { background: #16a34a; color: #fff; }
+    .status-btn.offline    { background: #1e293b; color: #64748b; border: 2px solid #334155; }
+
+    /* GPS indicator */
+    .gps-row { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    .gps-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #ef4444; transition: background 0.3s;
+    }
+    .gps-dot.on { background: #4ade80; animation: blink 1.5s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    .gps-label { font-size: 13px; color: #94a3b8; }
+
+    /* Info cards */
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+    .card {
+      background: #1e293b; border-radius: 12px; padding: 16px;
+      border: 1px solid #334155;
+    }
+    .card-val  { font-size: 24px; font-weight: 800; color: #f1f5f9; }
+    .card-label{ font-size: 12px; color: #64748b; margin-top: 4px; }
+
+    /* History link */
+    .history-link {
+      display: block; text-align: center; padding: 14px;
+      border: 1px solid #334155; border-radius: 12px;
+      color: #94a3b8; text-decoration: none; font-size: 14px; font-weight: 600;
+    }
+
+    /* Incoming job alert banner */
+    #job-alert {
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.7); z-index: 999;
+      display: none; align-items: center; justify-content: center;
+    }
+    .alert-box {
+      background: #1e293b; border-radius: 20px; padding: 32px 24px;
+      margin: 20px; text-align: center; border: 2px solid #16a34a;
+    }
+    .alert-icon { font-size: 48px; margin-bottom: 12px; }
+    .alert-title{ font-size: 22px; font-weight: 800; color: #4ade80; }
+    .alert-sub  { font-size: 14px; color: #94a3b8; margin-top: 6px; }
+    .alert-btn  {
+      margin-top: 20px; width: 100%; padding: 16px; border-radius: 12px;
+      border: none; background: #16a34a; color: #fff; font-size: 16px;
+      font-weight: 700; cursor: pointer; min-height: 52px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="header-name" id="driver-name">Driver</div>
+      <div class="header-sub">RoadReady Driver</div>
+    </div>
+    <a class="sign-out" href="#" onclick="signOut()">Sign Out</a>
+  </div>
+
+  <div class="page">
+    <button class="status-btn offline" id="status-btn" onclick="toggleStatus()">
+      <span id="status-icon">⭕</span>
+      <span id="status-text">Go Available</span>
+    </button>
+
+    <div class="gps-row">
+      <div class="gps-dot" id="gps-dot"></div>
+      <span class="gps-label" id="gps-label">GPS off</span>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-val" id="shift-jobs">—</div>
+        <div class="card-label">Jobs Today</div>
+      </div>
+      <div class="card">
+        <div class="card-val" id="shift-hours">—</div>
+        <div class="card-label">Shift Hours</div>
+      </div>
+    </div>
+
+    <a class="history-link" href="/driver/history">View Job History →</a>
+  </div>
+
+  <!-- Incoming job alert overlay -->
+  <div id="job-alert">
+    <div class="alert-box">
+      <div class="alert-icon">🔔</div>
+      <div class="alert-title">New Job!</div>
+      <div class="alert-sub" id="alert-sub">Tap to view details</div>
+      <button class="alert-btn" id="alert-btn">View Job</button>
+    </div>
+  </div>
+
+  <script>
+    let token     = localStorage.getItem('rr_token');
+    const phone   = localStorage.getItem('rr_phone');
+    const name    = localStorage.getItem('rr_driver') || 'Driver';
+
+    if (!token) { location.href = '/driver'; }
+
+    document.getElementById('driver-name').textContent = name;
+
+    let isAvailable  = false;
+    let watchId      = null;
+    let jobEs        = null;
+    let lastPushAt   = 0;
+    let shiftStart   = null;
+    let jobsToday    = 0;
+
+    // ── Status toggle ────────────────────────────────────────────────────────
+    function toggleStatus() {
+      isAvailable = !isAvailable;
+      const btn  = document.getElementById('status-btn');
+      const icon = document.getElementById('status-icon');
+      const text = document.getElementById('status-text');
+
+      if (isAvailable) {
+        btn.className  = 'status-btn available';
+        icon.textContent = '✅';
+        text.textContent = 'Available';
+        shiftStart = shiftStart || Date.now();
+        postStatus('available', null, null); // mark available immediately, before GPS fires
+        startGps();
+        startJobStream();
+        requestPushPermission();
+      } else {
+        btn.className  = 'status-btn offline';
+        icon.textContent = '⭕';
+        text.textContent = 'Go Available';
+        stopGps();
+        stopJobStream();
+        postStatus('offline', null, null);
+      }
+    }
+
+    // ── GPS (Uber-like: maximumAge:0 = always fresh, 1s client debounce) ────
+    function startGps() {
+      if (watchId !== null) return;
+      watchId = navigator.geolocation.watchPosition(
+        pos => {
+          const now = Date.now();
+          if (now - lastPushAt < 2000) return; // F3: 2s client debounce
+          lastPushAt = now;
+          const { latitude: lat, longitude: lng } = pos.coords;
+          setGpsDot(true);
+          document.getElementById('gps-label').textContent =
+            `GPS active  ±${Math.round(pos.coords.accuracy)}m`;
+          postStatus('available', lat, lng);
+        },
+        err => {
+          setGpsDot(false);
+          document.getElementById('gps-label').textContent = `GPS error: ${err.message}`;
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 2000 }
+      );
+      // Wake lock — prevent screen sleep while on duty
+      if ('wakeLock' in navigator) {
+        navigator.wakeLock.request('screen').catch(() => {});
+      }
+    }
+
+    function stopGps() {
+      if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+      setGpsDot(false);
+      document.getElementById('gps-label').textContent = 'GPS off';
+    }
+
+    function setGpsDot(on) {
+      const dot = document.getElementById('gps-dot');
+      dot.className = on ? 'gps-dot on' : 'gps-dot';
+    }
+
+    // ── authedFetch — auto-refreshes JWT on 401 (Phase 3.5) ─────────────────
+    async function authedFetch(url, opts = {}) {
+      opts.headers = { ...opts.headers, 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+      let res = await fetch(url, opts).catch(() => null);
+      if (!res) return null;
+      if (res.status !== 401) return res;
+      // Token expired — try to refresh
+      const refreshToken = localStorage.getItem('rr_refresh_token');
+      if (!refreshToken) { signOut(); return res; }
+      const refreshRes = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'refresh', refresh_token: refreshToken }),
+      }).catch(() => null);
+      if (!refreshRes?.ok) { signOut(); return res; }
+      const { token: newToken } = await refreshRes.json().catch(() => ({}));
+      if (!newToken) { signOut(); return res; }
+      token = newToken;
+      localStorage.setItem('rr_token', newToken);
+      opts.headers['Authorization'] = `Bearer ${newToken}`;
+      return fetch(url, opts).catch(() => null);
+    }
+
+    async function postStatus(status, lat, lng) {
+      const body = { type: 'status', driver_id: phone, status };
+      if (lat != null) { body.lat = lat; body.lng = lng; }
+      await authedFetch('/api/gps', { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
+    }
+
+    // ── Job stream (SSE — replaces 10s polling, auto-reconnects every 8s) ──────
+    function startJobStream() {
+      if (jobEs) return;
+      const url = `/api/stream?type=jobs&driver_id=${encodeURIComponent(phone)}&auth=${encodeURIComponent(token)}`;
+      jobEs = new EventSource(url);
+      jobEs.onmessage = e => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.type === 'active_job') {
+            location.href = `/driver/active?token=${data.job_token}`;
+          } else if (data.type === 'new_job') {
+            showJobAlert(data);
+          }
+        } catch {}
+      };
+      jobEs.onerror = () => {}; // EventSource auto-reconnects
+    }
+
+    function stopJobStream() {
+      if (jobEs) { jobEs.close(); jobEs = null; }
+    }
+
+    function showJobAlert(job) {
+      const alert = document.getElementById('job-alert');
+      document.getElementById('alert-sub').textContent =
+        `${job.issue_type || 'Service call'} — ~${job.eta_minutes || '?'} min`;
+      document.getElementById('alert-btn').onclick = () => {
+        location.href = `/driver/job?token=${job.job_token}` +
+          `&name=${encodeURIComponent('Customer')}` +
+          `&service=${encodeURIComponent(job.issue_type || '')}` +
+          `&eta=${job.eta_minutes || 0}` +
+          `&urgency=${job.urgency || 3}` +
+          `&lat=${job.customer_lat || 0}` +
+          `&lng=${job.customer_lng || 0}`;
+      };
+      alert.style.display = 'flex';
+    }
+
+    // ── Push notifications (bonus — app still works without them) ────────────
+    async function requestPushPermission() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in navigator)) return;
+      const permission = await Notification.requestPermission().catch(() => 'denied');
+      if (permission !== 'granted') return;
+
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const { publicKey } = await fetch('/api/driver-subscribe').then(r => r.json());
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+        await fetch('/api/driver-subscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({ driver_id: phone, subscription: sub.toJSON() }),
+        });
+      } catch {}
+    }
+
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - base64String.length % 4) % 4);
+      const base64  = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const raw     = atob(base64);
+      return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+    }
+
+    // ── Shift timer ───────────────────────────────────────────────────────────
+    setInterval(() => {
+      if (shiftStart) {
+        const h = ((Date.now() - shiftStart) / 3600000).toFixed(1);
+        document.getElementById('shift-hours').textContent = h + 'h';
+      }
+    }, 60000);
+
+    function signOut() {
+      stopGps(); stopJobStream();
+      ['rr_token','rr_refresh_token','rr_driver','rr_phone'].forEach(k => localStorage.removeItem(k));
+      location.href = '/driver';
+    }
+  </script>
+</body>
+</html>

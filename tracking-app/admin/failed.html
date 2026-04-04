@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Failed Dispatches</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .topbar { background: #1e293b; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; }
+    .topbar-title { font-size: 16px; font-weight: 800; }
+    .nav { display: flex; gap: 6px; }
+    .nav a { font-size: 13px; color: #94a3b8; text-decoration: none; padding: 6px 12px; border-radius: 8px; }
+    .nav a:hover { background: #334155; }
+    .nav a.active { background: #16a34a; color: #fff; }
+    .signout { font-size: 13px; color: #64748b; cursor: pointer; padding: 6px 12px; border: 1px solid #334155; border-radius: 8px; }
+
+    .toolbar { padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
+    .btn-refresh { padding: 9px 18px; background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 10px; font-size: 13px; cursor: pointer; }
+
+    .section { padding: 0 20px 20px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 20px; margin-bottom: 10px; border: 1px solid #334155; }
+    .card.resolved { opacity: 0.5; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+    .card-name { font-size: 15px; font-weight: 700; }
+    .card-time { font-size: 12px; color: #64748b; }
+    .card-reason { display: inline-flex; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; background: rgba(248,113,113,0.15); color: #f87171; margin-bottom: 10px; }
+    .card-reason.resolved { background: rgba(74,222,128,0.15); color: #4ade80; }
+    .card-detail { font-size: 13px; color: #94a3b8; margin-bottom: 12px; }
+    .card-actions { display: flex; gap: 8px; }
+    .btn-action { padding: 8px 16px; border-radius: 8px; border: none; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn-redispatch { background: #16a34a; color: #fff; }
+    .btn-resolve    { background: #334155; color: #94a3b8; }
+    .empty { text-align: center; padding: 48px; color: #64748b; }
+    .msg { padding: 10px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; display: none; }
+    .msg.ok  { background: rgba(74,222,128,0.12); color: #4ade80; }
+    .msg.err { background: rgba(248,113,113,0.12); color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-title">RoadReady Admin</div>
+    <div class="nav">
+      <a href="/admin/dashboard">Dashboard</a>
+      <a href="/admin/drivers">Drivers</a>
+      <a href="/admin/jobs">Jobs</a>
+      <a href="/admin/failed" class="active">Failed</a>
+      <a href="/admin/analytics">Analytics</a>
+    </div>
+    <span class="signout" onclick="signOut()">Sign Out</span>
+  </div>
+
+  <div class="toolbar">
+    <div style="font-size:15px;font-weight:700;">Failed Dispatches</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-refresh" id="cron-btn" onclick="runCron()" title="Re-check all stale jobs now (runs the cron manually)">Run Re-dispatch</button>
+      <button class="btn-refresh" onclick="load()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div id="msg" class="msg"></div>
+    <div id="list"><div class="empty">Loading…</div></div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('rr_admin_token');
+    if (!token) location.href = '/admin';
+    const H = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    async function load() {
+      const res  = await fetch('/api/admin?type=failed', { headers: H }).catch(() => null);
+      if (!res) return;
+      const { failed } = await res.json();
+      const list = document.getElementById('list');
+      if (!failed?.length) { list.innerHTML = '<div class="empty">No failed dispatches 🎉</div>'; return; }
+      list.innerHTML = failed.map(f => `
+        <div class="card ${f.resolved ? 'resolved' : ''}" id="fd-${f.id}">
+          <div class="card-top">
+            <div class="card-name">${esc(f.customer_name || 'Unknown Customer')}</div>
+            <div class="card-time">${fmtDate(f.created_at)}</div>
+          </div>
+          <div class="card-reason ${f.resolved ? 'resolved' : ''}">${f.resolved ? '✓ Resolved' : esc(f.reason)}</div>
+          <div class="card-detail">
+            ${f.customer_phone ? `📞 ${esc(f.customer_phone)}  ·  ` : ''}
+            🔧 ${esc(f.issue_type || 'Unknown')}
+            ${f.call_id ? `  ·  Call: ${esc(f.call_id)}` : ''}
+          </div>
+          ${!f.resolved ? `
+          <div class="card-actions">
+            <button class="btn-action btn-redispatch" onclick="act(${f.id}, 'redispatch')">Re-dispatch</button>
+            <button class="btn-action btn-resolve" onclick="act(${f.id}, 'resolve')">Mark Resolved</button>
+          </div>` : ''}
+        </div>`).join('');
+    }
+
+    async function act(id, action) {
+      const res  = await fetch('/api/admin?type=failed', { method: 'POST', headers: H, body: JSON.stringify({ id, action }) }).catch(() => null);
+      const data = res ? await res.json() : null;
+      if (data?.ok) {
+        showMsg(action === 'redispatch' ? 'Re-dispatched!' : 'Marked resolved', 'ok');
+        load();
+      } else {
+        showMsg(data?.error || 'Action failed', 'err');
+      }
+    }
+
+    function showMsg(text, type) {
+      const el = document.getElementById('msg');
+      el.textContent = text; el.className = `msg ${type}`; el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 4000);
+    }
+
+    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function fmtDate(iso) { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' ' + d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); }
+    async function runCron() {
+      const btn = document.getElementById('cron-btn');
+      btn.disabled = true; btn.textContent = 'Running…';
+      try {
+        const res  = await fetch('/api/admin?type=trigger-redispatch', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        const data = await res.json();
+        if (data.ok) showMsg('Re-dispatch complete — stale jobs reprocessed.', 'ok');
+        else showMsg(data.error || 'Failed', 'err');
+      } catch { showMsg('Network error', 'err'); }
+      btn.disabled = false; btn.textContent = 'Run Re-dispatch';
+      load();
+    }
+    function signOut() { localStorage.removeItem('rr_admin_token'); location.href = '/admin'; }
+    load();
+  </script>
+</body>
+</html>

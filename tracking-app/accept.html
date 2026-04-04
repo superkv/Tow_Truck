@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — New Job</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a;
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 24px 20px;
+    }
+
+    /* ── Logo / brand ── */
+    .brand {
+      display: flex; align-items: center; gap: 8px;
+      margin-bottom: 28px;
+    }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: #16a34a;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    .brand-name { font-size: 18px; font-weight: 800; color: #fff; }
+
+    /* ── Card ── */
+    .card {
+      background: #fff;
+      border-radius: 20px;
+      width: 100%; max-width: 400px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    }
+
+    /* ── Card header ── */
+    .card-header {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      padding: 22px 24px 20px;
+      color: #fff;
+    }
+    .urgency-row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .badge-new {
+      background: rgba(255,255,255,0.2);
+      color: #fff; font-size: 11px; font-weight: 700;
+      padding: 4px 10px; border-radius: 20px;
+      text-transform: uppercase; letter-spacing: 0.8px;
+    }
+    .urgency-pill {
+      font-size: 12px; font-weight: 700;
+      padding: 4px 10px; border-radius: 20px;
+      letter-spacing: 0.3px;
+    }
+    .urgency-1,.urgency-2 { background: #dcfce7; color: #15803d; }
+    .urgency-3            { background: #fef9c3; color: #a16207; }
+    .urgency-4,.urgency-5 { background: #fee2e2; color: #b91c1c; }
+
+    .card-header h1 { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .card-header p  { font-size: 13px; opacity: 0.8; }
+
+    /* ── Details ── */
+    .card-body { padding: 20px 24px; }
+
+    .detail-item {
+      display: flex; align-items: flex-start; gap: 14px;
+      padding: 13px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .detail-item:last-of-type { border-bottom: none; }
+    .detail-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: #f0fdf4; color: #16a34a;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; flex-shrink: 0;
+    }
+    .detail-text { flex: 1; }
+    .detail-label { font-size: 11px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    .detail-value { font-size: 15px; font-weight: 600; color: #0f172a; margin-top: 2px; }
+
+    /* ── ETA highlight ── */
+    .eta-bar {
+      background: #f0fdf4;
+      border: 1.5px solid #bbf7d0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 18px 0;
+      display: flex; align-items: center; gap: 12px;
+    }
+    .eta-bar .eta-icon { font-size: 24px; }
+    .eta-bar .eta-label { font-size: 12px; color: #16a34a; font-weight: 600; }
+    .eta-bar .eta-value { font-size: 22px; font-weight: 800; color: #15803d; }
+
+    /* ── Map preview ── */
+    .map-preview {
+      margin: 0 24px 0;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1.5px solid #e2e8f0;
+      position: relative;
+      height: 150px;
+      background: #f1f5f9;
+    }
+    .map-preview #map-canvas {
+      width: 100%; height: 100%;
+    }
+    .map-pin-label {
+      position: absolute; bottom: 8px; left: 8px;
+      background: rgba(0,0,0,0.65); color: #fff;
+      font-size: 11px; font-weight: 600;
+      padding: 4px 8px; border-radius: 6px;
+      backdrop-filter: blur(4px); z-index: 1;
+    }
+
+    /* ── Buttons ── */
+    .card-actions { padding: 16px 24px 28px; display: flex; flex-direction: column; gap: 10px; }
+    .btn {
+      width: 100%; padding: 15px;
+      border: none; border-radius: 12px;
+      font-size: 16px; font-weight: 700;
+      cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    .btn-accept  { background: #16a34a; color: #fff; }
+    .btn-decline { background: #f1f5f9; color: #64748b; }
+
+    /* ── Status message ── */
+    .status-msg {
+      margin: 0 24px 20px;
+      padding: 13px 16px;
+      border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      text-align: center;
+      display: none;
+    }
+    .status-msg.error   { background: #fef2f2; color: #dc2626; display: block; }
+    .status-msg.loading { background: #eff6ff; color: #2563eb; display: block; }
+    .status-msg.done    { background: #f0fdf4; color: #16a34a; display: block; }
+  </style>
+</head>
+<body>
+
+  <div class="brand">
+    <div class="brand-icon">🚛</div>
+    <div class="brand-name">RoadReady</div>
+  </div>
+
+  <div class="card">
+
+    <div class="card-header">
+      <div class="urgency-row">
+        <span class="badge-new">New Job Request</span>
+        <span class="urgency-pill" id="urgency-badge">Urgency —</span>
+      </div>
+      <h1>New job for you</h1>
+      <p>Review the details and accept or decline</p>
+    </div>
+
+    <div class="card-body">
+      <div class="detail-item">
+        <div class="detail-icon">👤</div>
+        <div class="detail-text">
+          <div class="detail-label">Customer</div>
+          <div class="detail-value" id="val-name">—</div>
+        </div>
+      </div>
+      <div class="detail-item">
+        <div class="detail-icon">🔧</div>
+        <div class="detail-text">
+          <div class="detail-label">Service needed</div>
+          <div class="detail-value" id="val-service">—</div>
+        </div>
+      </div>
+      <div class="detail-item">
+        <div class="detail-icon">📍</div>
+        <div class="detail-text">
+          <div class="detail-label">Area</div>
+          <div class="detail-value" id="val-city">—</div>
+        </div>
+      </div>
+
+      <div class="eta-bar">
+        <div class="eta-icon">⏱</div>
+        <div>
+          <div class="eta-label">Estimated drive time</div>
+          <div class="eta-value"><span id="val-eta">—</span> min</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="map-preview" id="map-wrap" style="display:none">
+      <div id="map-canvas"></div>
+      <div class="map-pin-label">📍 Customer location</div>
+    </div>
+
+    <div class="status-msg" id="status-msg"></div>
+
+    <div class="card-actions">
+      <button class="btn btn-accept"  id="btn-accept"  onclick="respond('accept')">✓ Accept Job</button>
+      <button class="btn btn-decline" id="btn-decline" onclick="respond('reject')">✗ Decline</button>
+    </div>
+
+  </div>
+
+  <script>
+    const params  = new URLSearchParams(window.location.search);
+    const token   = params.get('token')   || '';
+    const name    = params.get('name')    || 'Customer';
+    const city    = params.get('city')    || 'En route';
+    const service = params.get('service') || 'Tow truck';
+    const etaRaw  = parseInt(params.get('eta') || '0', 10);
+    const eta     = (etaRaw > 0 && etaRaw < 300) ? etaRaw : '—';
+    const urgency = parseInt(params.get('urgency') || '3', 10);
+
+    // Populate fields
+    document.getElementById('val-name').textContent    = name;
+    document.getElementById('val-city').textContent    = city;
+    document.getElementById('val-service').textContent = service;
+    document.getElementById('val-eta').textContent     = eta;
+
+    // Leaflet + OpenStreetMap — only render if valid (non-zero) lat/lng
+    const latNum = parseFloat(params.get('lat') || '0');
+    const lngNum = parseFloat(params.get('lng') || '0');
+    if (latNum !== 0 && lngNum !== 0) {
+      document.getElementById('map-wrap').style.display = 'block';
+      const map = L.map('map-canvas', { zoomControl: false, attributionControl: false }).setView([latNum, lngNum], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19
+      }).addTo(map);
+      const icon = L.divIcon({
+        className: '',
+        html: '<div style="width:36px;height:36px;background:#dc2626;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 8px rgba(0,0,0,0.3);">📍</div>',
+        iconSize: [36, 36], iconAnchor: [18, 18]
+      });
+      L.marker([latNum, lngNum], { icon: icon }).addTo(map);
+    }
+
+    // Urgency badge
+    const badge = document.getElementById('urgency-badge');
+    const labels = { 1: 'Low', 2: 'Low', 3: 'Medium', 4: 'High', 5: 'Critical' };
+    badge.textContent = 'Urgency: ' + (labels[urgency] || 'Medium');
+    badge.className   = 'urgency-pill urgency-' + urgency;
+
+    function respond(action) {
+      if (!token) { showMsg('Invalid link — token missing.', 'error'); return; }
+      setBtns(true);
+      showMsg(action === 'accept' ? 'Accepting job…' : 'Declining…', 'loading');
+      // Navigate directly — driver-accept returns a redirect (accept) or HTML confirmation (decline)
+      window.location.href = `/api/driver-accept?token=${encodeURIComponent(token)}&action=${action}`;
+    }
+
+    function setBtns(disabled) {
+      document.getElementById('btn-accept').disabled  = disabled;
+      document.getElementById('btn-decline').disabled = disabled;
+    }
+
+    function showMsg(text, type) {
+      const el = document.getElementById('status-msg');
+      el.textContent = text;
+      el.className   = 'status-msg ' + type;
+    }
+  </script>
+</body>
+</html>

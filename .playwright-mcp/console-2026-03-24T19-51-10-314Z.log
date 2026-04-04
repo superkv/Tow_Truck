@@ -1,0 +1,16 @@
+[    3068ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:5678/rest/login:0
+[   59582ms] [ERROR] Error: Could not resolve undefined
+    at t (http://localhost:5678/assets/injectStrict-DMNVV8AM.js:1:621)
+    at setup (http://localhost:5678/assets/NodeView-BdkqneZz.js:2:50575)
+    at hr (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:2:30018)
+    at mo (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:35270)
+    at po (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:35065)
+    at k (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:19978)
+    at O (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:19872)
+    at h (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:16677)
+    at vn.s [as fn] (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:4:20608)
+    at vn.run (http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:2:23434) @ http://localhost:5678/assets/vue.runtime.esm-bundler-Ys0htaK3.js:1
+[   61705ms] [ERROR] Failed to load resource: the server responded with a status of 403 () @ https://api.github.com/repos/n8n-io/n8n:0
+[  101262ms] [WARNING] Condition was not resolved as boolean in 'Read Available Drivers' node for hint:  Note on using an expression for Sheet: It will be evaluated only once, so all items will use the <em>same</em> sheet. It will be calculated by evaluating the expression for the <strong>first input item</strong>. @ http://localhost:5678/assets/users.store-BrWdzEwT.js:40
+[  101905ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://localhost:5678/schemas/n8n-nodes-base.googleSheets/4.5.0/sheet/read.json:0
+[  115573ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://localhost:5678/schemas/n8n-nodes-base.code/2.0.0.json:0

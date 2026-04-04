@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Active Job</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- F7: Leaflet rotate plugin for Uber-style bearing rotation -->
+  <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+
+    /* Header */
+    .header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+      background: #16a34a; padding: 0 16px; height: 52px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .header-left { display: flex; align-items: center; gap: 8px; }
+    .header-title { font-size: 15px; font-weight: 700; }
+    .live-badge {
+      background: rgba(0,0,0,0.2); border-radius: 20px;
+      padding: 3px 9px; font-size: 11px; font-weight: 700; color: #fff;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .pulse-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: #4ade80;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.8)} }
+
+    /* Offline banner */
+    #offline-banner {
+      position: fixed; top: 52px; left: 0; right: 0; z-index: 1000;
+      background: #dc2626; color: #fff; text-align: center;
+      padding: 6px; font-size: 12px; font-weight: 600; display: none;
+    }
+
+    /* Stale GPS warning */
+    #stale {
+      position: fixed; top: 52px; left: 0; right: 0; z-index: 999;
+      background: #fbbf24; color: #78350f; text-align: center;
+      padding: 6px; font-size: 12px; font-weight: 600; display: none;
+    }
+
+    /* Map */
+    #map {
+      position: fixed; top: 52px; left: 0; right: 0; bottom: 230px; z-index: 1;
+    }
+
+    /* Smooth driver marker */
+    .leaflet-marker-icon,
+    .leaflet-marker-shadow { transition: transform 0.4s linear !important; }
+
+    /* ── Driver navigation arrow marker (Uber-style heading-up) ───────────── */
+    .nav-arrow-circle {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: #fff; border: 2px solid rgba(0,0,0,0.08);
+      box-shadow: 0 4px 18px rgba(0,0,0,0.38), 0 0 0 3px rgba(37,99,235,0.22);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .nav-arrow-svg { width: 28px; height: 28px; }
+
+    /* ── Customer "PICKUP" pin ────────────────────────────────────────────── */
+    .pickup-wrap {
+      display: flex; flex-direction: column; align-items: center;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.4));
+    }
+    .pickup-label {
+      background: #ef4444; color: #fff;
+      font-size: 10px; font-weight: 800; letter-spacing: 0.5px;
+      padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4); margin-bottom: 3px;
+    }
+    .pickup-pin { animation: pin-drop 0.6s ease-out; }
+    @keyframes pin-drop {
+      0%   { transform: translateY(-30px); opacity: 0; }
+      60%  { transform: translateY(4px); }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+
+    /* ── Shop "SHOP" pin (blue) ──────────────────────────────────────────── */
+    .shop-wrap {
+      display: flex; flex-direction: column; align-items: center;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.4));
+    }
+    .shop-label {
+      background: #2563eb; color: #fff;
+      font-size: 10px; font-weight: 800; letter-spacing: 0.5px;
+      padding: 2px 7px; border-radius: 4px; white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4); margin-bottom: 3px;
+      max-width: 120px; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* ETA float badge */
+    #eta-badge {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: #fff; border-radius: 20px; padding: 5px 16px;
+      font-size: 13px; font-weight: 700; color: #111;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.25); z-index: 1001;
+    }
+
+    /* F7: Speed HUD badge */
+    #speed-hud {
+      position: fixed; top: 64px; right: 16px;
+      background: rgba(0,0,0,0.65); border-radius: 10px; padding: 4px 10px;
+      font-size: 12px; font-weight: 700; color: #4ade80; z-index: 1001;
+      display: none;
+    }
+
+    /* Bottom card */
+    #bottom-card {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: #1e293b; border-radius: 20px 20px 0 0;
+      padding: 16px 20px 20px; z-index: 100;
+    }
+    .card-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .card-label { font-size: 12px; color: #64748b; }
+    .card-val   { font-size: 14px; font-weight: 600; }
+    .card-name  { font-size: 17px; font-weight: 800; margin-bottom: 4px; }
+    .card-issue { font-size: 13px; color: #94a3b8; margin-bottom: 12px; }
+
+    /* Leg buttons */
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .btn {
+      padding: 13px; border-radius: 12px; border: none;
+      font-size: 13px; font-weight: 700; cursor: pointer; min-height: 48px;
+    }
+    .btn-maps      { background: #1e3a5f; color: #60a5fa; border: 1px solid #334155; }
+    .btn-arrived   { background: #16a34a; color: #fff; }
+    .btn-loading   { background: #f59e0b; color: #fff; }
+    .btn-en-route  { background: #2563eb; color: #fff; }
+    .btn-shop-done { background: #16a34a; color: #fff; }
+    .btn:disabled  { background: #334155; cursor: not-allowed; color: #64748b; }
+
+    /* Leg status pill in card */
+    #leg-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #0f172a; border-radius: 20px; padding: 4px 12px;
+      font-size: 11px; font-weight: 700; color: #60a5fa;
+      border: 1px solid #1d4ed8; margin-bottom: 10px;
+    }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 9999;
+      display: none; align-items: center; justify-content: center;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal-box {
+      background: #1e293b; border-radius: 20px; padding: 28px;
+      margin: 20px; text-align: center; width: 100%; max-width: 340px;
+    }
+    .modal-icon  { font-size: 48px; margin-bottom: 12px; }
+    .modal-title { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+    .modal-sub   { font-size: 14px; color: #94a3b8; margin-bottom: 24px; }
+    .modal-btns  { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .modal-btn   { padding: 14px; border-radius: 12px; border: none; font-size: 14px; font-weight: 700; cursor: pointer; min-height: 48px; }
+    .modal-cancel  { background: #334155; color: #94a3b8; }
+    .modal-confirm { background: #16a34a; color: #fff; }
+    .modal-confirm.loading-btn { background: #f59e0b; }
+    .modal-confirm.enroute-btn { background: #2563eb; }
+    .modal-confirm.shop-btn    { background: #16a34a; }
+
+    /* Done overlay */
+    #done-overlay {
+      position: fixed; inset: 0; background: #0f172a; z-index: 9999;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .done-icon  { font-size: 80px; margin-bottom: 16px; }
+    .done-title { font-size: 28px; font-weight: 800; color: #4ade80; }
+    .done-sub   { font-size: 15px; color: #94a3b8; margin-top: 8px; text-align: center; max-width: 280px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-left">
+      <span style="font-size:20px">🚛</span>
+      <span class="header-title">Active Job</span>
+    </div>
+    <div class="live-badge">
+      <div class="pulse-dot"></div>
+      <span>LIVE</span>
+    </div>
+  </div>
+
+  <div id="offline-banner">⚡ Offline — showing cached job data</div>
+  <div id="stale">⚠️ GPS signal lost — last known position shown</div>
+  <div id="map"></div>
+  <div id="eta-badge">Calculating route…</div>
+  <!-- Turn-by-turn navigation bar — Uber-style next maneuver -->
+  <div id="turn-bar" style="
+    position:fixed; top:64px; left:16px; right:16px; z-index:1002;
+    background:rgba(30,58,138,0.95); color:#fff; border-radius:12px;
+    padding:8px 14px; font-size:13px; font-weight:700;
+    display:none; align-items:center; gap:10px;
+    box-shadow:0 2px 12px rgba(0,0,0,0.4);
+  ">
+    <span id="turn-icon" style="font-size:20px">↑</span>
+    <div>
+      <div id="turn-instruction" style="font-size:13px;font-weight:700">Continue straight</div>
+      <div id="turn-distance"    style="font-size:11px;font-weight:400;opacity:0.8">—</div>
+    </div>
+  </div>
+  <!-- F7: Speed HUD -->
+  <div id="speed-hud"></div>
+
+  <div id="bottom-card">
+    <div id="leg-pill">📍 Leg 1 — En Route to Pickup</div>
+    <div class="card-name" id="issue-type">—</div>
+    <div class="card-issue" id="driver-name">—</div>
+    <div class="card-row">
+      <span class="card-label" id="dist-label">🏁 Distance to customer</span>
+      <span class="card-val" id="dist-val">—</span>
+    </div>
+    <div class="card-row">
+      <span class="card-label">⏱ ETA</span>
+      <span class="card-val" id="eta-val">—</span>
+    </div>
+    <div class="btn-row" id="btn-row">
+      <button class="btn btn-maps" onclick="openMaps()">🗺 Navigate</button>
+      <button class="btn btn-arrived" id="btn-arrived" onclick="showModal('arrived')">✓ Arrived at Customer</button>
+    </div>
+  </div>
+
+  <!-- Modals — one overlay, content swapped by JS -->
+  <div class="modal-overlay" id="modal">
+    <div class="modal-box">
+      <div class="modal-icon" id="modal-icon">📍</div>
+      <div class="modal-title" id="modal-title">Mark as Arrived?</div>
+      <div class="modal-sub"   id="modal-sub">This will notify the customer.</div>
+      <div class="modal-btns">
+        <button class="modal-btn modal-cancel"  onclick="hideModal()">Cancel</button>
+        <button class="modal-btn modal-confirm" id="modal-confirm" onclick="doTransition()">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Job complete overlay -->
+  <div id="done-overlay">
+    <div class="done-icon">✅</div>
+    <div class="done-title" id="done-title">Job Complete!</div>
+    <div class="done-sub" id="done-sub">Returning to home…</div>
+  </div>
+
+  <script>
+    const params    = new URLSearchParams(location.search);
+    const JOB_TOKEN = params.get('token') || '';
+    const phone     = localStorage.getItem('rr_phone');
+    let token       = localStorage.getItem('rr_token');
+
+    if (!JOB_TOKEN || !token) { location.href = '/driver/home'; }
+
+    function signOut() { localStorage.clear(); location.href = '/driver'; }
+
+    async function authedFetch(url, opts = {}) {
+      opts.headers = { ...opts.headers, 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+      let res = await fetch(url, opts).catch(() => null);
+      if (!res) return null;
+      if (res.status !== 401) return res;
+      const refreshToken = localStorage.getItem('rr_refresh_token');
+      if (!refreshToken) { signOut(); return res; }
+      const refreshRes = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'refresh', refresh_token: refreshToken }),
+      }).catch(() => null);
+      if (!refreshRes?.ok) { signOut(); return res; }
+      const { token: newToken } = await refreshRes.json().catch(() => ({}));
+      if (!newToken) { signOut(); return res; }
+      token = newToken;
+      localStorage.setItem('rr_token', newToken);
+      opts.headers['Authorization'] = `Bearer ${newToken}`;
+      return fetch(url, opts).catch(() => null);
+    }
+
+    // ── Map state ────────────────────────────────────────────────────────────
+    let map, driverMarker, destMarker, routeLayer;
+    let customerLat = null, customerLng = null;
+    let shopLat     = null, shopLng = null, shopName = null;
+    let myLat = null, myLng = null;
+    let staleTimer = null, watchId = null, pollTimer = null;
+    let youHeading = null;
+    let routeCoords = []; // [[lat,lng],...] full OSRM polyline for road-following
+    let navSteps = []; // OSRM turn-by-turn steps for current route
+
+    // F8: job leg state
+    let currentLeg = 'pickup'; // 'pickup' | 'shop'
+    let pendingTransition = null; // action string for modal confirm
+
+    // F7: speed tracking
+    let lastSpeedLat = null, lastSpeedLng = null, lastSpeedMs = null;
+    let stoppedSince = null; // timestamp when driver stopped
+    let currentSpeedKmh = 0; // updated by updateSpeedHud, used for speed-proportional camera lead
+
+    // F3: animation timing — 900ms matches ~1s GPS interval; animation finishes before next fix
+    const ANIM_MS = 900;
+
+    // ── Road-following animation helpers ────────────────────────────────────
+    let animFrame = null, renderedLat = null, renderedLng = null;
+
+    function nearestRouteIdx(lat, lng) {
+      let minD = Infinity, idx = 0;
+      for (let i = 0; i < routeCoords.length; i++) {
+        const d = (routeCoords[i][0]-lat)**2 + (routeCoords[i][1]-lng)**2;
+        if (d < minD) { minD = d; idx = i; }
+      }
+      return idx;
+    }
+
+    // Interpolate a point t (0–1) of the way from routeCoords[fromIdx] to routeCoords[toIdx]
+    // following actual road segments. Returns [lat,lng] or null (fallback to straight-line).
+    function lerpAlongPolyline(fromIdx, toIdx, t) {
+      if (fromIdx >= toIdx) return null;
+      let total = 0;
+      for (let i = fromIdx; i < toIdx; i++) {
+        total += haversine(routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+      }
+      if (total === 0) return routeCoords[toIdx];
+      const target = total * t;
+      let acc = 0;
+      for (let i = fromIdx; i < toIdx; i++) {
+        const seg = haversine(routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+        if (acc + seg >= target) {
+          const f = seg > 0 ? (target - acc) / seg : 0;
+          return [
+            routeCoords[i][0] + (routeCoords[i+1][0] - routeCoords[i][0]) * f,
+            routeCoords[i][1] + (routeCoords[i+1][1] - routeCoords[i][1]) * f,
+          ];
+        }
+        acc += seg;
+      }
+      return routeCoords[toIdx];
+    }
+
+    // Animate YOU marker along the road polyline (falls back to straight-line if no route yet)
+    function animateMarkerTo(newLat, newLng) {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      const fromLat = renderedLat ?? newLat, fromLng = renderedLng ?? newLng;
+
+      const fromIdx  = routeCoords.length > 2 ? nearestRouteIdx(fromLat, fromLng) : -1;
+      const toIdx    = routeCoords.length > 2 ? nearestRouteIdx(newLat,  newLng)  : -1;
+      const useRoute = fromIdx >= 0 && toIdx > fromIdx;
+
+      const t0 = performance.now();
+      function step(now) {
+        const raw  = Math.min((now - t0) / ANIM_MS, 1);
+        const ease = raw < 0.5 ? 4*raw*raw*raw : 1 - (-2*raw+2)**3/2;
+
+        if (useRoute) {
+          const pt = lerpAlongPolyline(fromIdx, toIdx, ease);
+          if (pt) { renderedLat = pt[0]; renderedLng = pt[1]; }
+          else    { renderedLat = fromLat + (newLat-fromLat)*ease; renderedLng = fromLng + (newLng-fromLng)*ease; }
+
+          // Update map bearing from road direction at current position
+          const ni = nearestRouteIdx(renderedLat, renderedLng);
+          const nj = Math.min(ni + 3, routeCoords.length - 1);
+          if (ni !== nj) {
+            const rb = calcBearing(routeCoords[ni][0], routeCoords[ni][1], routeCoords[nj][0], routeCoords[nj][1]);
+            if (youHeading == null || Math.abs(rb - youHeading) > 4) {
+              youHeading = rb;
+              if (typeof map.setBearing === 'function') map.setBearing(rb);
+            }
+          }
+        } else {
+          renderedLat = fromLat + (newLat-fromLat)*ease;
+          renderedLng = fromLng + (newLng-fromLng)*ease;
+        }
+
+        if (driverMarker) driverMarker.setLatLng([renderedLat, renderedLng]);
+
+        // Apply heading to map when not following road polyline
+        if (!useRoute && youHeading != null && typeof map.setBearing === 'function') {
+          map.setBearing(youHeading);
+        }
+
+        // ── Uber-style camera follow — runs inside RAF, animate:false = no competing animations ──
+        if (youHeading != null) {
+          // Speed-proportional lead: 10m stopped → 60m at 80km/h
+          const leadM   = Math.max(10, Math.min(currentSpeedKmh * 0.75, 60));
+          const leadKm  = leadM / 1000;
+          const bearRad = youHeading * Math.PI / 180;
+          const cosLat  = Math.cos(renderedLat * Math.PI / 180) || 1;
+          const leadLat = renderedLat + Math.cos(bearRad) * (leadKm / 111.32);
+          const leadLng = renderedLng + Math.sin(bearRad) * (leadKm / (111.32 * cosLat));
+          const zoom    = isMoving ? 17 : 15;
+          map.setView([leadLat, leadLng], zoom, { animate: false, noMoveStart: true });
+        } else {
+          map.setView([renderedLat, renderedLng], isMoving ? 17 : 15, { animate: false, noMoveStart: true });
+        }
+
+        if (raw < 1) animFrame = requestAnimationFrame(step);
+        else animFrame = null;
+      }
+      animFrame = requestAnimationFrame(step);
+    }
+
+    // ── Init Leaflet map (F7: rotate enabled for bearing) ───────────────────
+    map = L.map('map', { zoomControl: false, rotate: true, touchRotate: true, bearing: 0 });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap', maxZoom: 18,
+    }).addTo(map);
+    map.setView([37.7, -122.4], 15);
+
+    // ── Driver navigation arrow — always points "up" on screen (map rotates) ──
+    function makeYouIcon() {
+      return L.divIcon({
+        className: '',
+        html: `<div class="nav-arrow-circle">
+                 <svg class="nav-arrow-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                   <polygon points="12,2 22,22 12,17 2,22" fill="#1e3a8a"/>
+                 </svg>
+               </div>`,
+        iconSize:   [52, 52],
+        iconAnchor: [26, 26],
+      });
+    }
+
+    // ── Destination pin factory (red=pickup, blue=shop) ──────────────────────
+    function makeDestIcon(label, color) {
+      return L.divIcon({
+        className: '',
+        html: `<div class="${color === 'blue' ? 'shop-wrap' : 'pickup-wrap'}">
+                 <div class="${color === 'blue' ? 'shop-label' : 'pickup-label'}">${label}</div>
+                 <div class="${color === 'red' ? 'pickup-pin' : ''}">
+                   <svg viewBox="0 0 30 42" width="40" height="56" xmlns="http://www.w3.org/2000/svg">
+                     <path d="M15 0C6.72 0 0 6.72 0 15c0 10.5 15 27 15 27s15-16.5 15-27C30 6.72 23.28 0 15 0z"
+                           fill="${color === 'blue' ? '#2563eb' : '#ef4444'}" stroke="#fff" stroke-width="1.5"/>
+                     <circle cx="15" cy="14" r="5.5" fill="#fff"/>
+                   </svg>
+                 </div>
+               </div>`,
+        iconSize:   [40, 72],
+        iconAnchor: [20, 72],
+      });
+    }
+
+    // ── GPS push: every ~1s, uses device compass when available ─────────────
+    watchId = navigator.geolocation.watchPosition(
+      pos => {
+        myLat = pos.coords.latitude;
+        myLng = pos.coords.longitude;
+        // Device compass heading (works even when stationary / rotating)
+        const deviceHeading = pos.coords.heading;
+        if (deviceHeading != null && !isNaN(deviceHeading)) {
+          youHeading = deviceHeading;
+        }
+        updateSpeedHud(myLat, myLng);
+        pushGps(myLat, myLng);
+        updateDriverMarker(myLat, myLng);
+        updateEtaAndRoute();
+        updateTurnBar(myLat, myLng); // refresh next-turn display on every GPS fix
+        resetStaleTimer();
+      },
+      () => showStale(true),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 2000 }
+    );
+
+    if ('wakeLock' in navigator) {
+      navigator.wakeLock.request('screen').catch(() => {});
+    }
+
+    // ── F2: Push driver GPS + ETA to /api/gps ────────────────────────────────
+    let lastEtaMinutes = null;
+    async function pushGps(lat, lng) {
+      const body = { type: 'update', token: JOB_TOKEN, driver_id: phone, lat, lng };
+      if (lastEtaMinutes != null) body.eta_minutes = lastEtaMinutes;
+      await authedFetch('/api/gps', { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
+    }
+
+    // ── Offline detection ─────────────────────────────────────────────────────
+    const CACHE_KEY = `rr_active_job_${JOB_TOKEN}`;
+    function setOfflineBanner(show) {
+      document.getElementById('offline-banner').style.display = show ? 'block' : 'none';
+    }
+    window.addEventListener('online',  () => setOfflineBanner(false));
+    window.addEventListener('offline', () => setOfflineBanner(true));
+    if (!navigator.onLine) setOfflineBanner(true);
+
+    // ── Poll job state every 1.5s ─────────────────────────────────────────────
+    pollTimer = setInterval(pollJob, 1500);
+    pollJob();
+
+    async function pollJob() {
+      try {
+        const res  = await authedFetch('/api/gps', {
+          method: 'POST',
+          body: JSON.stringify({ type: 'read', token: JOB_TOKEN }),
+        });
+        const data = await res?.json();
+        if (!data?.ok) { restoreFromCache(); return; }
+
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({
+            driver_name:     data.driver_name,
+            issue_type:      data.issue_type,
+            customer_lat:    data.customer_lat,
+            customer_lng:    data.customer_lng,
+            destination_lat: data.destination_lat,
+            destination_lng: data.destination_lng,
+            destination_name:data.destination_name,
+            leg:             data.leg,
+          }));
+        } catch {}
+
+        setOfflineBanner(false);
+        applyJobData(data);
+
+        // F8: check for intermediate completions
+        if (data.status === 'completed') showDone('Job Complete!', 'Thank you for your service.');
+      } catch {
+        restoreFromCache();
+      }
+    }
+
+    function applyJobData(data) {
+      document.getElementById('issue-type').textContent = data.issue_type || 'Tow Request';
+      document.getElementById('driver-name').textContent = data.driver_name ? `Driver: ${data.driver_name}` : '';
+
+      // F8: update shop info if available
+      if (data.destination_lat && data.destination_lng) {
+        shopLat  = parseFloat(data.destination_lat);
+        shopLng  = parseFloat(data.destination_lng);
+        shopName = data.destination_name || 'Shop';
+      }
+
+      if (data.customer_lat && data.customer_lng) {
+        customerLat = parseFloat(data.customer_lat);
+        customerLng = parseFloat(data.customer_lng);
+
+        const leg = data.leg || 'pickup';
+        if (leg !== currentLeg) {
+          currentLeg = leg;
+          switchToLeg2();
+        } else if (!destMarker) {
+          // First load: place pickup pin
+          destMarker = L.marker([customerLat, customerLng], {
+            icon: makeDestIcon('PICKUP', 'red'), zIndexOffset: 500
+          }).addTo(map);
+        }
+        updateEtaAndRoute();
+      }
+    }
+
+    function restoreFromCache() {
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (!cached) return;
+        setOfflineBanner(true);
+        applyJobData(JSON.parse(cached));
+      } catch {}
+    }
+    restoreFromCache();
+
+    // ── F8: Switch to leg 2 (pickup → shop) ──────────────────────────────────
+    function switchToLeg2() {
+      if (!shopLat || !shopLng) return;
+
+      // Replace pickup pin with shop pin
+      if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+      const label = shopName ? shopName.slice(0, 20) : 'SHOP';
+      destMarker = L.marker([shopLat, shopLng], {
+        icon: makeDestIcon(label, 'blue'), zIndexOffset: 500
+      }).addTo(map);
+
+      // Update bottom card UI
+      document.getElementById('leg-pill').textContent    = '🔧 Leg 2 — En Route to Shop';
+      document.getElementById('dist-label').textContent  = '🏁 Distance to shop';
+
+      // Replace buttons with shop leg buttons
+      const btnRow = document.getElementById('btn-row');
+      btnRow.innerHTML = `
+        <button class="btn btn-maps" onclick="openMaps()">🗺 Navigate</button>
+        <button class="btn btn-shop-done" id="btn-shop-arrived" onclick="showModal('arrived_at_shop')">
+          ✓ Arrived at Shop
+        </button>
+      `;
+
+      // Redraw route to shop
+      if (myLat && myLng) drawRoute(myLat, myLng, shopLat, shopLng);
+    }
+
+    // ── F7: Update driver arrow marker — heading-up map rotation + camera lead ─
+    let prevDriverLat = null, prevDriverLng = null;
+    let isMoving = false;
+
+    function updateDriverMarker(lat, lng) {
+      if (prevDriverLat !== null) {
+        const moved = haversine(prevDriverLat, prevDriverLng, lat, lng) * 1000;
+        if (moved > 5) {
+          youHeading = calcBearing(prevDriverLat, prevDriverLng, lat, lng);
+          isMoving   = true;
+          stoppedSince = null;
+        } else {
+          if (!stoppedSince) stoppedSince = Date.now();
+          if (Date.now() - stoppedSince > 30000) isMoving = false;
+        }
+      }
+      prevDriverLat = lat; prevDriverLng = lng;
+
+      if (!driverMarker) {
+        // Create icon once — it always points "up" in screen space; map rotates for heading
+        driverMarker = L.marker([lat, lng], { icon: makeYouIcon(), zIndexOffset: 1000 }).addTo(map);
+        renderedLat = lat; renderedLng = lng;
+        map.setView([lat, lng], 17, { animate: false, noMoveStart: true }); // initial only; RAF handles camera from here
+      } else {
+        animateMarkerTo(lat, lng);
+      }
+    }
+
+    // F7: Speed HUD — km/h from consecutive GPS fixes
+    function updateSpeedHud(lat, lng) {
+      const now = Date.now();
+      if (lastSpeedLat !== null) {
+        const distKm = haversine(lastSpeedLat, lastSpeedLng, lat, lng);
+        const dt     = (now - lastSpeedMs) / 3600000; // hours
+        const speed  = dt > 0 ? distKm / dt : 0;
+        const hudEl  = document.getElementById('speed-hud');
+        currentSpeedKmh = speed; // store for camera lead calculation
+        if (speed > 2) { // only show if actually moving
+          hudEl.textContent    = `${Math.round(speed)} km/h`;
+          hudEl.style.display  = 'block';
+        } else {
+          hudEl.style.display  = 'none';
+        }
+      }
+      lastSpeedLat = lat; lastSpeedLng = lng; lastSpeedMs = now;
+    }
+
+    function calcBearing(lat1, lng1, lat2, lng2) {
+      const p = Math.PI / 180;
+      const φ1 = lat1*p, φ2 = lat2*p, Δλ = (lng2-lng1)*p;
+      const y = Math.sin(Δλ) * Math.cos(φ2);
+      const x = Math.cos(φ1)*Math.sin(φ2) - Math.sin(φ1)*Math.cos(φ2)*Math.cos(Δλ);
+      return (Math.atan2(y, x) * 180/Math.PI + 360) % 360;
+    }
+
+    // Returns true when driver is >50m from the nearest point on the cached route polyline.
+    // Used to trigger instant OSRM reroute instead of waiting for the 5s throttle.
+    function isOffRoute(lat, lng) {
+      if (routeCoords.length < 2) return false;
+      const idx    = nearestRouteIdx(lat, lng);
+      const nearPt = routeCoords[idx];
+      const distM  = haversine(lat, lng, nearPt[0], nearPt[1]) * 1000;
+      return distM > 50;
+    }
+
+    // ── Draw OSRM route + update ETA card ────────────────────────────────────
+    async function updateEtaAndRoute() {
+      const destLat = currentLeg === 'shop' && shopLat ? shopLat : customerLat;
+      const destLng = currentLeg === 'shop' && shopLng ? shopLng : customerLng;
+      if (!myLat || !myLng || !destLat || !destLng) return;
+
+      const dist = haversine(myLat, myLng, destLat, destLng);
+      document.getElementById('dist-val').textContent = dist < 1
+        ? `${Math.round(dist * 1000)}m` : `${dist.toFixed(1)}km`;
+
+      // Reroute immediately if driver is >50m off-route (deviation), otherwise throttle to 5s
+      const offRoute = isOffRoute(myLat, myLng);
+      if (offRoute || !updateEtaAndRoute._lastRoute || Date.now() - updateEtaAndRoute._lastRoute > 5000) {
+        updateEtaAndRoute._lastRoute = Date.now();
+        drawRoute(myLat, myLng, destLat, destLng);
+      }
+    }
+
+    async function drawRoute(fromLat, fromLng, toLat, toLng) {
+      try {
+        // overview=full gives dense polyline points needed for smooth road-following
+        const url  = `https://router.project-osrm.org/route/v1/driving/` +
+          `${fromLng},${fromLat};${toLng},${toLat}?geometries=geojson&overview=full&steps=true`;
+        const data = await fetch(url, { signal: AbortSignal.timeout(3000) }).then(r => r.json());
+        if (data.routes?.[0]) {
+          routeCoords = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+
+          // Store steps for turn-by-turn navigation bar
+          navSteps = (data.routes[0].legs?.[0]?.steps || []).map(s => ({
+            lat:       s.maneuver.location[1],
+            lng:       s.maneuver.location[0],
+            type:      s.maneuver.type,
+            modifier:  s.maneuver.modifier,
+            name:      s.name || '',
+            distanceM: s.distance,
+          }));
+          updateTurnBar(myLat, myLng); // refresh turn display immediately after reroute
+
+          if (routeLayer) map.removeLayer(routeLayer);
+          routeLayer = L.geoJSON(data.routes[0].geometry, {
+            style: { color: '#2563eb', weight: 5, opacity: 0.85, lineCap: 'round', lineJoin: 'round', dashArray: '10 5' },
+          }).addTo(map);
+
+          // F2: use OSRM duration for ETA, then include in next GPS push
+          const etaMin = Math.max(1, Math.round(data.routes[0].duration / 60));
+          lastEtaMinutes = etaMin; // F2: will be included in next pushGps call
+          document.getElementById('eta-val').textContent   = `~${etaMin} min`;
+          document.getElementById('eta-badge').textContent = `~${etaMin} min away`;
+        } else {
+          const dist   = haversine(fromLat, fromLng, toLat, toLng);
+          const etaMin = Math.max(1, Math.round(dist / 30 * 60));
+          lastEtaMinutes = etaMin;
+          document.getElementById('eta-val').textContent   = `~${etaMin} min`;
+          document.getElementById('eta-badge').textContent = `~${etaMin} min away`;
+        }
+      } catch {
+        const dist   = haversine(fromLat, fromLng, toLat, toLng);
+        const etaMin = Math.max(1, Math.round(dist / 30 * 60));
+        lastEtaMinutes = etaMin;
+        document.getElementById('eta-val').textContent   = `~${etaMin} min`;
+        document.getElementById('eta-badge').textContent = `~${etaMin} min away`;
+      }
+    }
+
+    // ── Turn-by-turn bar — finds next maneuver and displays it ───────────────
+    const TURN_ICONS = {
+      'turn left':          '↰',
+      'turn right':         '↱',
+      'turn sharp left':    '↰',
+      'turn sharp right':   '↱',
+      'turn slight left':   '↖',
+      'turn slight right':  '↗',
+      'continue straight':  '↑',
+      'continue':           '↑',
+      'merge':              '↑',
+      'roundabout':         '⟳',
+      'rotary':             '⟳',
+      'fork left':          '↖',
+      'fork right':         '↗',
+      'arrive':             '📍',
+      'depart':             '↑',
+    };
+
+    function updateTurnBar(lat, lng) {
+      const bar = document.getElementById('turn-bar');
+      if (!bar || navSteps.length === 0) return;
+
+      // Find the nearest maneuver we haven't passed yet (>5m away)
+      let nextStep = null;
+      let minDist  = Infinity;
+      for (const step of navSteps) {
+        const distM = haversine(lat, lng, step.lat, step.lng) * 1000;
+        if (distM < minDist && distM > 5) {
+          minDist  = distM;
+          nextStep = step;
+        }
+      }
+
+      if (!nextStep) { bar.style.display = 'none'; return; }
+
+      const key  = nextStep.modifier
+        ? `${nextStep.type} ${nextStep.modifier}`
+        : nextStep.type;
+      const icon = TURN_ICONS[key] || TURN_ICONS[nextStep.type] || '↑';
+
+      document.getElementById('turn-icon').textContent        = icon;
+      document.getElementById('turn-instruction').textContent =
+        nextStep.name ? `${key.replace('turn ', '')} on ${nextStep.name}` : key;
+      document.getElementById('turn-distance').textContent    =
+        minDist < 1000 ? `${Math.round(minDist)} m` : `${(minDist / 1000).toFixed(1)} km`;
+
+      bar.style.display = 'flex';
+    }
+
+    function haversine(lat1, lng1, lat2, lng2) {
+      const R = 6371;
+      const dLat = (lat2-lat1)*Math.PI/180, dLng = (lng2-lng1)*Math.PI/180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    // ── Stale GPS banner ──────────────────────────────────────────────────────
+    function resetStaleTimer() {
+      showStale(false);
+      clearTimeout(staleTimer);
+      staleTimer = setTimeout(() => showStale(true), 15000);
+    }
+    function showStale(show) {
+      document.getElementById('stale').style.display = show ? 'block' : 'none';
+    }
+
+    // ── Google Maps navigation ────────────────────────────────────────────────
+    function openMaps() {
+      const destLat = currentLeg === 'shop' && shopLat ? shopLat : customerLat;
+      const destLng = currentLeg === 'shop' && shopLng ? shopLng : customerLng;
+      if (destLat && destLng) window.open(`https://maps.google.com/?daddr=${destLat},${destLng}`);
+    }
+
+    // ── F8: Modal system for multi-leg transitions ────────────────────────────
+    const modalConfigs = {
+      arrived: {
+        icon: '📍', title: 'Arrived at Customer?',
+        sub:  'Confirm you have reached the customer location.',
+        btnClass: '', btnText: 'Yes, Arrived',
+        target_status: 'arrived_at_customer',
+      },
+      loading: {
+        icon: '🔧', title: 'Start Loading Vehicle?',
+        sub:  'Confirm you are loading the customer\'s vehicle.',
+        btnClass: 'loading-btn', btnText: 'Start Loading',
+        target_status: 'loading',
+      },
+      en_route_to_shop: {
+        icon: '🚛', title: 'En Route to Shop?',
+        sub:  'Confirm you are now driving to the service shop.',
+        btnClass: 'enroute-btn', btnText: 'En Route to Shop',
+        target_status: 'en_route_to_shop',
+      },
+      arrived_at_shop: {
+        icon: '🏁', title: 'Arrived at Shop?',
+        sub:  'This will complete the job and notify all parties.',
+        btnClass: 'shop-btn', btnText: 'Yes, Arrived at Shop',
+        target_status: 'arrived_at_shop',
+      },
+    };
+
+    function showModal(action) {
+      const cfg = modalConfigs[action];
+      if (!cfg) return;
+      pendingTransition = action;
+      document.getElementById('modal-icon').textContent    = cfg.icon;
+      document.getElementById('modal-title').textContent   = cfg.title;
+      document.getElementById('modal-sub').textContent     = cfg.sub;
+      const btn = document.getElementById('modal-confirm');
+      btn.textContent = cfg.btnText;
+      btn.className   = `modal-btn modal-confirm ${cfg.btnClass}`;
+      document.getElementById('modal').classList.add('show');
+    }
+    function hideModal() { document.getElementById('modal').classList.remove('show'); }
+
+    async function doTransition() {
+      if (!pendingTransition) return;
+      const cfg = modalConfigs[pendingTransition];
+      if (!cfg) return;
+      hideModal();
+
+      const confirmBtn = document.getElementById('modal-confirm');
+      if (confirmBtn) { confirmBtn.disabled = true; }
+
+      try {
+        const res  = await authedFetch('/api/job-complete', {
+          method: 'POST',
+          body: JSON.stringify({
+            token:         JOB_TOKEN,
+            target_status: cfg.target_status,
+            driver_lat:    myLat,
+            driver_lng:    myLng,
+          }),
+        });
+        const data = await res?.json();
+
+        if (!data?.ok) {
+          alert(data?.error || 'Could not update job. Please try again.');
+          if (confirmBtn) confirmBtn.disabled = false;
+          return;
+        }
+
+        // Advance the UI based on what just happened
+        if (cfg.target_status === 'arrived_at_customer') {
+          // Show "Start Loading" button
+          document.getElementById('btn-row').innerHTML = `
+            <button class="btn btn-maps" onclick="openMaps()">🗺 Navigate</button>
+            <button class="btn btn-loading" onclick="showModal('loading')">🔧 Start Loading</button>
+          `;
+          document.getElementById('leg-pill').textContent = '📍 Arrived at Customer';
+        } else if (cfg.target_status === 'loading') {
+          // Show "En Route to Shop" button
+          document.getElementById('btn-row').innerHTML = `
+            <button class="btn btn-maps" onclick="openMaps()">🗺 Navigate</button>
+            <button class="btn btn-en-route" onclick="showModal('en_route_to_shop')">🚛 En Route to Shop</button>
+          `;
+          document.getElementById('leg-pill').textContent = '🔧 Loading Vehicle…';
+        } else if (cfg.target_status === 'en_route_to_shop') {
+          // Switch map to leg 2
+          currentLeg = 'shop';
+          switchToLeg2();
+        } else if (cfg.target_status === 'arrived_at_shop') {
+          // Job complete
+          showDone('Job Complete! 🎉', shopName ? `Vehicle delivered to ${shopName}.` : 'Vehicle delivered to shop.');
+        }
+      } catch {
+        alert('Network error. Please try again.');
+        if (confirmBtn) confirmBtn.disabled = false;
+      }
+    }
+
+    // ── Legacy "Arrived" button (pre-Phase 6 quick complete) ─────────────────
+    // Now dispatches to showModal('arrived') via onclick
+
+    function showDone(title, sub) {
+      clearInterval(pollTimer);
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      try { localStorage.removeItem(CACHE_KEY); } catch {}
+      document.getElementById('done-title').textContent = title || 'Job Complete!';
+      document.getElementById('done-sub').textContent   = sub   || 'Returning to home…';
+      document.getElementById('done-overlay').style.display = 'flex';
+      setTimeout(() => { location.href = '/driver/home'; }, 4000);
+    }
+  </script>
+</body>
+</html>

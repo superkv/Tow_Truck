@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — New Job</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+
+    /* Header */
+    .header {
+      background: #16a34a; padding: 14px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .header-title { font-size: 17px; font-weight: 800; }
+    /* Countdown */
+    .countdown {
+      font-size: 20px; font-weight: 800; color: #fff;
+      background: rgba(0,0,0,0.25); border-radius: 50%;
+      width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+    }
+    /* Progress bar */
+    .progress-bar { height: 4px; background: #166534; }
+    .progress-fill { height: 100%; background: #4ade80; transition: width 1s linear; }
+
+    /* Map */
+    #map { height: 220px; }
+
+    /* Job card */
+    .job-card { padding: 20px; }
+    .new-job-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(22,163,74,0.15); color: #4ade80;
+      border-radius: 20px; padding: 4px 12px; font-size: 12px; font-weight: 700;
+      margin-bottom: 16px;
+    }
+    .job-title { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+    .job-sub   { font-size: 14px; color: #94a3b8; margin-bottom: 20px; }
+
+    /* Detail rows */
+    .detail-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 0; border-bottom: 1px solid #1e293b;
+    }
+    .detail-label { font-size: 13px; color: #64748b; }
+    .detail-val   { font-size: 14px; font-weight: 600; }
+
+    /* Urgency badge */
+    .urgency { padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+    .u1, .u2 { background: rgba(22,163,74,0.15); color: #4ade80; }
+    .u3       { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .u4, .u5  { background: rgba(239,68,68,0.15); color: #f87171; }
+
+    /* Action buttons */
+    .actions {
+      padding: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .btn {
+      padding: 18px; border-radius: 14px; border: none;
+      font-size: 16px; font-weight: 700; cursor: pointer; min-height: 56px;
+      transition: opacity 0.2s;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-accept  { background: #16a34a; color: #fff; }
+    .btn-decline { background: #1e293b; color: #94a3b8; border: 1.5px solid #334155; }
+    .status-msg { text-align: center; padding: 0 20px 16px; color: #94a3b8; font-size: 14px; min-height: 20px; }
+    #offline-banner {
+      background: #dc2626; color: #fff; text-align: center;
+      padding: 6px; font-size: 12px; font-weight: 600; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="offline-banner">⚡ Offline — response will retry when connection restores</div>
+  <div class="header">
+    <div class="header-title">🔔 New Job</div>
+    <div class="countdown" id="countdown">30</div>
+  </div>
+  <div class="progress-bar">
+    <div class="progress-fill" id="progress" style="width:100%"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="job-card">
+    <div class="new-job-badge">⚡ New Request</div>
+    <div class="job-title" id="service-name">—</div>
+    <div class="job-sub"  id="job-sub">Loading job details…</div>
+
+    <div class="detail-row">
+      <span class="detail-label">Customer</span>
+      <span class="detail-val" id="customer-name">—</span>
+    </div>
+    <div class="detail-row">
+      <span class="detail-label">ETA</span>
+      <span class="detail-val" id="eta">—</span>
+    </div>
+    <div class="detail-row">
+      <span class="detail-label">Urgency</span>
+      <span class="detail-val" id="urgency">—</span>
+    </div>
+  </div>
+
+  <div class="status-msg" id="status-msg"></div>
+  <div class="actions">
+    <button class="btn btn-decline" id="btn-decline" onclick="respond('reject')">✕ Decline</button>
+    <button class="btn btn-accept"  id="btn-accept"  onclick="respond('accept')">✓ Accept</button>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const JOB_TOKEN = params.get('token') || '';
+    const name      = params.get('name')    || 'Customer';
+    const service   = params.get('service') || 'Service call';
+    const eta       = parseInt(params.get('eta') || '0', 10);
+    const urgency   = parseInt(params.get('urgency') || '3', 10);
+    const lat       = parseFloat(params.get('lat') || '0');
+    const lng       = parseFloat(params.get('lng') || '0');
+
+    let token = localStorage.getItem('rr_token');
+    if (!token) { location.href = '/driver'; }
+
+    function signOut() { localStorage.clear(); location.href = '/driver'; }
+
+    async function authedFetch(url, opts = {}) {
+      opts.headers = { ...opts.headers, 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+      let res = await fetch(url, opts).catch(() => null);
+      if (!res) return null;
+      if (res.status !== 401) return res;
+      const refreshToken = localStorage.getItem('rr_refresh_token');
+      if (!refreshToken) { signOut(); return res; }
+      const refreshRes = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'refresh', refresh_token: refreshToken }),
+      }).catch(() => null);
+      if (!refreshRes?.ok) { signOut(); return res; }
+      const { token: newToken } = await refreshRes.json().catch(() => ({}));
+      if (!newToken) { signOut(); return res; }
+      token = newToken;
+      localStorage.setItem('rr_token', newToken);
+      opts.headers['Authorization'] = `Bearer ${newToken}`;
+      return fetch(url, opts).catch(() => null);
+    }
+
+    // Cache job params for offline resilience (can re-render if page reloads)
+    if (JOB_TOKEN) {
+      try {
+        localStorage.setItem('rr_pending_job', JSON.stringify({ JOB_TOKEN, name, service, eta, urgency, lat, lng }));
+      } catch {}
+    }
+
+    document.getElementById('service-name').textContent  = service;
+    document.getElementById('customer-name').textContent = name;
+    document.getElementById('eta').textContent           = eta ? `~${eta} min` : 'Calculating…';
+    document.getElementById('job-sub').textContent       = `Job #${JOB_TOKEN.slice(-6).toUpperCase()}`;
+
+    // Urgency badge
+    const uEl = document.getElementById('urgency');
+    const uLabels = ['', 'Low', 'Low', 'Medium', 'High', 'Critical'];
+    uEl.innerHTML = `<span class="urgency u${urgency}">${uLabels[urgency] || urgency}</span>`;
+
+    // Map — show customer pin
+    const map = L.map('map', { zoomControl: false });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap', maxZoom: 18,
+    }).addTo(map);
+
+    if (lat && lng) {
+      const pin = L.divIcon({
+        html: '<div style="font-size:28px;line-height:1">📍</div>',
+        iconSize: [28, 28], iconAnchor: [14, 28], className: '',
+      });
+      L.marker([lat, lng], { icon: pin }).addTo(map);
+      map.setView([lat, lng], 15);
+    } else {
+      map.setView([0, 0], 2);
+      document.getElementById('job-sub').textContent += ' — Location unavailable';
+    }
+
+    // 30-second countdown
+    let secondsLeft = 30;
+    const countdownEl = document.getElementById('countdown');
+    const progressEl  = document.getElementById('progress');
+
+    const timer = setInterval(() => {
+      secondsLeft--;
+      countdownEl.textContent = secondsLeft;
+      progressEl.style.width  = (secondsLeft / 30 * 100) + '%';
+      if (secondsLeft <= 0) {
+        clearInterval(timer);
+        // Auto-redirect home (no server-side auto-reassign — job stays pending until manually handled)
+        document.getElementById('status-msg').textContent = 'Time expired — returning to home';
+        setTimeout(() => { location.href = '/driver/home'; }, 1500);
+      }
+    }, 1000);
+
+    // Offline banner
+    window.addEventListener('online',  () => { document.getElementById('offline-banner').style.display = 'none'; });
+    window.addEventListener('offline', () => { document.getElementById('offline-banner').style.display = 'block'; });
+    if (!navigator.onLine) document.getElementById('offline-banner').style.display = 'block';
+
+    // Accept / decline
+    async function respond(action) {
+      clearInterval(timer);
+      const btnA = document.getElementById('btn-accept');
+      const btnD = document.getElementById('btn-decline');
+      const msg  = document.getElementById('status-msg');
+      btnA.disabled = btnD.disabled = true;
+      msg.textContent = action === 'accept' ? 'Accepting job…' : 'Declining…';
+
+      // Fire the accept/decline — don't parse response (API returns a redirect, not JSON)
+      await authedFetch(`/api/driver-response?token=${JOB_TOKEN}&action=${action}`).catch(() => {});
+
+      try { localStorage.removeItem('rr_pending_job'); } catch {}
+      location.href = action === 'accept' ? `/driver/active?token=${JOB_TOKEN}` : '/driver/home';
+    }
+  </script>
+</body>
+</html>

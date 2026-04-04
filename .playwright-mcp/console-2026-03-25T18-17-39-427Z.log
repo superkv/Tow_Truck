@@ -1,0 +1,2 @@
+[    1672ms] [WARNING] Google Maps JavaScript API has been loaded directly without loading=async. This can result in suboptimal performance. For best-practice loading patterns please see https://goo.gle/js-api-loading @ https://maps.googleapis.com/maps/api/js?key=AIzaSyCm2J19q0UO2GHMRNekjbdyzKEgFeYAJFI&callback=initMap:336
+[    1918ms] [ERROR] Failed to load resource: the server responded with a status of 404 () @ https://tracking-app-jade-nine.vercel.app/favicon.ico:0

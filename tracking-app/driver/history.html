@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — History</title>
+  <link rel="manifest" href="/manifest.json" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .header {
+      background: #1e293b; padding: 16px 20px;
+      display: flex; align-items: center; gap: 12px;
+      border-bottom: 1px solid #334155;
+    }
+    .back { font-size: 20px; text-decoration: none; color: #f1f5f9; }
+    .header-title { font-size: 17px; font-weight: 700; }
+    .page { padding: 20px; }
+    .section-title { font-size: 12px; font-weight: 700; color: #64748b;
+      text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 12px; }
+
+    .job-card {
+      background: #1e293b; border-radius: 14px; padding: 16px;
+      margin-bottom: 10px; border: 1px solid #334155;
+    }
+    .job-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+    .job-service { font-size: 15px; font-weight: 700; }
+    .job-date    { font-size: 12px; color: #64748b; }
+    .job-customer { font-size: 13px; color: #94a3b8; margin-bottom: 4px; }
+    .job-meta { font-size: 12px; color: #64748b; }
+
+    .done-badge {
+      background: rgba(22,163,74,0.15); color: #4ade80;
+      border-radius: 20px; padding: 3px 10px; font-size: 11px; font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .empty {
+      text-align: center; padding: 48px 24px; color: #64748b;
+    }
+    .empty-icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-text { font-size: 16px; }
+    .empty-sub  { font-size: 14px; margin-top: 4px; }
+
+    .loading { text-align: center; padding: 48px; color: #64748b; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <a class="back" href="/driver/home">←</a>
+    <div class="header-title">Job History</div>
+  </div>
+
+  <div class="page">
+    <div class="section-title">Completed Jobs</div>
+    <div id="list"><div class="loading">Loading…</div></div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('rr_token');
+    const phone = localStorage.getItem('rr_phone');
+    if (!token) { location.href = '/driver'; }
+
+    function signOut() { localStorage.clear(); location.href = '/driver'; }
+
+    async function authedFetch(url, opts = {}) {
+      opts.headers = { ...opts.headers, 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+      let res = await fetch(url, opts).catch(() => null);
+      if (!res) return null;
+      if (res.status !== 401) return res;
+      const refreshToken = localStorage.getItem('rr_refresh_token');
+      if (!refreshToken) { signOut(); return res; }
+      const refreshRes = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'refresh', refresh_token: refreshToken }),
+      }).catch(() => null);
+      if (!refreshRes?.ok) { signOut(); return res; }
+      const { token: newToken } = await refreshRes.json().catch(() => ({}));
+      if (!newToken) { signOut(); return res; }
+      token = newToken;
+      localStorage.setItem('rr_token', newToken);
+      opts.headers['Authorization'] = `Bearer ${newToken}`;
+      return fetch(url, opts).catch(() => null);
+    }
+
+    async function loadHistory() {
+      const listEl = document.getElementById('list');
+      try {
+        const res  = await authedFetch(`/api/driver-job?type=history&driver_id=${encodeURIComponent(phone)}&limit=20`);
+        const { jobs } = await res.json();
+
+        if (!jobs || jobs.length === 0) {
+          listEl.innerHTML = `
+            <div class="empty">
+              <div class="empty-icon">📋</div>
+              <div class="empty-text">No completed jobs yet</div>
+              <div class="empty-sub">Your history will appear here</div>
+            </div>`;
+          return;
+        }
+
+        listEl.innerHTML = jobs.map(j => `
+          <div class="job-card">
+            <div class="job-top">
+              <span class="job-service">${escHtml(j.issue_type || 'Service call')}</span>
+              <span class="done-badge">✓ Done</span>
+            </div>
+            <div class="job-customer">Customer: ${escHtml(j.customer_name || '—')}</div>
+            <div class="job-meta">
+              ${j.eta_minutes ? `ETA ~${j.eta_minutes} min  ·  ` : ''}
+              ${formatDate(j.created_at)}
+            </div>
+          </div>`).join('');
+      } catch {
+        listEl.innerHTML = `<div class="empty"><div class="empty-text">Failed to load history</div></div>`;
+      }
+    }
+
+    function escHtml(str) {
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>

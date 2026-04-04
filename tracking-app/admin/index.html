@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady Admin</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+    .logo { font-size: 40px; margin-bottom: 8px; }
+    h1 { font-size: 24px; font-weight: 800; }
+    .sub { font-size: 13px; color: #64748b; margin-top: 4px; margin-bottom: 32px; }
+    .card { width: 100%; max-width: 360px; background: #1e293b; border-radius: 16px; padding: 28px; }
+    label { font-size: 13px; font-weight: 600; color: #94a3b8; display: block; margin-bottom: 6px; }
+    input { width: 100%; padding: 14px 16px; border-radius: 10px; border: 1.5px solid #334155; background: #0f172a; color: #f1f5f9; font-size: 16px; outline: none; transition: border-color 0.2s; }
+    input:focus { border-color: #16a34a; }
+    .field { margin-bottom: 20px; }
+    button { width: 100%; padding: 16px; border-radius: 12px; border: none; background: #16a34a; color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; min-height: 52px; }
+    button:disabled { background: #334155; cursor: not-allowed; }
+    .error { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: rgba(239,68,68,0.12); color: #f87171; font-size: 14px; text-align: center; display: none; }
+    .step2 { display: none; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="logo">🛡️</div>
+    <h1>Admin Portal</h1>
+    <p class="sub">RoadReady Operations</p>
+
+    <div class="card">
+      <div id="step1">
+        <div class="field">
+          <label>Admin Phone</label>
+          <input id="phone" type="tel" placeholder="+1 555 000 0000" />
+        </div>
+        <button id="btn1" onclick="requestCode()">Send Code</button>
+      </div>
+
+      <div id="step2" class="step2">
+        <div class="field">
+          <label>6-Digit Code</label>
+          <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
+        </div>
+        <button id="btn2" onclick="verifyCode()">Verify & Sign In</button>
+        <div style="margin-top:12px;text-align:center;">
+          <a href="#" onclick="resetStep()" style="color:#64748b;font-size:13px;">Different number</a>
+        </div>
+      </div>
+
+      <div id="error" class="error"></div>
+
+      <div id="expired" style="display:none;margin-top:20px;padding:16px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);border-radius:10px;text-align:center;">
+        <div style="font-size:28px;margin-bottom:8px;">⚠️</div>
+        <div style="font-weight:700;color:#f87171;margin-bottom:6px;">Subscription Expired</div>
+        <div style="font-size:13px;color:#94a3b8;line-height:1.5;">Your RoadReady subscription has expired. Please contact support to renew your plan and restore access.</div>
+        <a href="mailto:support@roadready.app" style="display:inline-block;margin-top:14px;padding:10px 20px;background:#16a34a;color:#fff;border-radius:8px;font-size:13px;font-weight:700;text-decoration:none;">Contact Support</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if (localStorage.getItem('rr_admin_token')) location.href = '/admin/dashboard';
+
+    async function requestCode() {
+      const phone = document.getElementById('phone').value.trim();
+      if (!phone) { showErr('Enter phone number'); return; }
+      const btn = document.getElementById('btn1');
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res  = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'request_otp', phone }) });
+        const data = await res.json();
+        if (!data.ok) { showErr(data.error || 'Failed'); return; }
+        document.getElementById('step1').style.display = 'none';
+        document.getElementById('step2').style.display = 'block';
+      } catch { showErr('Network error'); }
+      finally { btn.disabled = false; btn.textContent = 'Send Code'; }
+    }
+
+    async function verifyCode() {
+      const phone = document.getElementById('phone').value.trim();
+      const code  = document.getElementById('code').value.trim();
+      const btn = document.getElementById('btn2');
+      btn.disabled = true; btn.textContent = 'Verifying…';
+      try {
+        const res  = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'verify_otp', phone, code }) });
+        const data = await res.json();
+        if (res.status === 402 || data.code === 'subscription_expired') {
+          document.getElementById('step2').style.display = 'none';
+          document.getElementById('expired').style.display = 'block';
+          return;
+        }
+        if (!data.ok) { showErr(data.error || 'Invalid code'); return; }
+        if (data.role !== 'admin') { showErr('Not an admin account'); return; }
+        localStorage.setItem('rr_admin_token', data.token);
+        localStorage.setItem('rr_admin_name',  data.driver_name);
+        location.href = '/admin/dashboard';
+      } catch { showErr('Network error'); }
+      finally { btn.disabled = false; btn.textContent = 'Verify & Sign In'; }
+    }
+
+    function resetStep() {
+      document.getElementById('step1').style.display = 'block';
+      document.getElementById('step2').style.display = 'none';
+    }
+
+    function showErr(msg) {
+      const el = document.getElementById('error');
+      el.textContent = msg; el.style.display = 'block';
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "rewrites": [
+    { "source": "/accept",                "destination": "/accept.html"              },
+    { "source": "/track",                 "destination": "/index.html"               },
+    { "source": "/locate",                "destination": "/locate.html"              },
+    { "source": "/driver",                "destination": "/driver/index.html"        },
+    { "source": "/driver/home",           "destination": "/driver/home.html"         },
+    { "source": "/driver/job",            "destination": "/driver/job.html"          },
+    { "source": "/driver/active",         "destination": "/driver/active.html"       },
+    { "source": "/driver/history",        "destination": "/driver/history.html"      },
+    { "source": "/admin",                 "destination": "/admin/index.html"         },
+    { "source": "/admin/dashboard",       "destination": "/admin/dashboard.html"     },
+    { "source": "/admin/drivers",         "destination": "/admin/drivers.html"       },
+    { "source": "/admin/jobs",            "destination": "/admin/jobs.html"          },
+    { "source": "/admin/failed",          "destination": "/admin/failed.html"        },
+    { "source": "/admin/analytics",       "destination": "/admin/analytics.html"     },
+    { "source": "/admin/onboard",         "destination": "/admin/onboard.html"       },
+    { "source": "/rate",                  "destination": "/rate.html"                },
+    { "source": "/api/driver-response",   "destination": "/api/driver-accept"        }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Service-Worker-Allowed", "value": "/"       }
+      ]
+    }
+  ],
+  "crons": [
+    { "path": "/api/cron/re-dispatch", "schedule": "0 0 * * *" }
+  ]
+}

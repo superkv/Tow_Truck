@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://js.pusher.com/8.4/pusher.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --sidebar-w: 220px;
+      --rail-w: 360px;
+      --sidebar-bg: #0d2418;
+      --sidebar-text: #7aaa8a;
+      --sidebar-hover: rgba(255,255,255,0.06);
+      --sidebar-active-border: #16a34a;
+      --bg: #f0f4f1;
+      --surface: #ffffff;
+      --border: #e2ead5;
+      --text: #0d2418;
+      --text-muted: #6b8070;
+      --green: #16a34a;
+      --green-bg: rgba(22,163,74,0.1);
+      --blue: #3b82f6;
+      --blue-bg: rgba(59,130,246,0.1);
+      --red: #ef4444;
+      --red-bg: rgba(239,68,68,0.1);
+      --yellow: #f59e0b;
+      --yellow-bg: rgba(245,158,11,0.1);
+      --teal: #0d9488;
+      --teal-bg: rgba(20,184,166,0.1);
+      --gray: #64748b;
+      --gray-bg: rgba(100,116,139,0.1);
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(13,36,24,0.06), 0 4px 16px rgba(13,36,24,0.04);
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Outfit', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) 1fr var(--rail-w);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* SIDEBAR */
+    .sidebar {
+      background: var(--sidebar-bg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-brand {
+      padding: 24px 20px 20px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .sidebar-brand-icon {
+      width: 38px; height: 38px;
+      background: var(--green);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; margin-bottom: 10px;
+    }
+    .sidebar-brand-name {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 17px; font-weight: 800;
+      color: #fff; letter-spacing: 0.5px; line-height: 1.1;
+    }
+    .sidebar-brand-sub {
+      font-size: 9px; font-weight: 600;
+      color: var(--sidebar-text);
+      letter-spacing: 1.5px; text-transform: uppercase; margin-top: 2px;
+    }
+    .sidebar-nav {
+      flex: 1; padding: 12px 0; overflow-y: auto;
+    }
+    .sidebar-nav a {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 20px;
+      font-size: 13px; font-weight: 500;
+      color: var(--sidebar-text);
+      text-decoration: none;
+      border-left: 3px solid transparent;
+      transition: all 0.15s;
+    }
+    .sidebar-nav a:hover { background: var(--sidebar-hover); color: #fff; }
+    .sidebar-nav a.active {
+      background: rgba(22,163,74,0.12);
+      border-left-color: var(--sidebar-active-border);
+      color: #fff;
+    }
+    .nav-icon { font-size: 15px; width: 18px; text-align: center; }
+    .sidebar-footer {
+      padding: 12px 0;
+      border-top: 1px solid rgba(255,255,255,0.06);
+    }
+    .sidebar-footer a {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 20px;
+      font-size: 13px; font-weight: 500;
+      color: var(--sidebar-text);
+      text-decoration: none; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .sidebar-footer a:hover { color: #fff; background: var(--sidebar-hover); }
+
+    /* MAIN CONTENT */
+    .content {
+      overflow-y: auto; padding: 24px;
+      display: flex; flex-direction: column; gap: 20px;
+    }
+    .content-header {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .content-title {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 26px; font-weight: 800; letter-spacing: 0.5px;
+    }
+    .content-subtitle { font-size: 13px; color: var(--text-muted); margin-top: 1px; }
+    .live-pill {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 20px; padding: 6px 14px;
+      font-size: 12px; font-weight: 600; color: var(--text-muted);
+    }
+    .live-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--gray); display: inline-block;
+    }
+    @keyframes livepulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .live-dot.active { background: var(--green); animation: livepulse 1.4s infinite; }
+    /* JS sets className='live-on' directly — alias to same animation */
+    .live-on {
+      width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+      background: var(--green); animation: livepulse 1.4s infinite;
+    }
+
+    /* STAT CARDS */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(4,1fr); gap: 14px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+      box-shadow: var(--shadow); position: relative; overflow: hidden;
+    }
+    .stat-card::before {
+      content: ''; position: absolute; top: 0; left: 0;
+      width: 4px; height: 100%;
+      border-radius: var(--radius) 0 0 var(--radius);
+    }
+    .stat-card.green::before { background: var(--green); }
+    .stat-card.blue::before  { background: var(--blue); }
+    .stat-card.red::before   { background: var(--red); }
+    .stat-card.gray::before  { background: var(--gray); }
+    .stat-label {
+      font-size: 10px; font-weight: 700;
+      letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted);
+    }
+    .stat-value {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 42px; font-weight: 800; line-height: 1; margin-top: 6px;
+    }
+    .stat-card.green .stat-value { color: var(--green); }
+    .stat-card.blue  .stat-value { color: var(--blue); }
+    .stat-card.red   .stat-value { color: var(--red); }
+    .stat-card.gray  .stat-value { color: var(--gray); }
+    .stat-badge {
+      display: inline-block; margin-top: 6px;
+      font-size: 11px; font-weight: 600; color: var(--text-muted);
+    }
+
+    /* FLEET STATUS */
+    .fleet-status {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow);
+    }
+    .fleet-status-header {
+      font-size: 12px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 1px;
+      color: var(--text-muted); margin-bottom: 14px;
+    }
+    .fleet-status-grid {
+      display: grid; grid-template-columns: repeat(4,1fr); gap: 10px;
+    }
+    .fleet-box { border-radius: 10px; padding: 14px; text-align: center; }
+    .fleet-box.on-job    { background: var(--green-bg); }
+    .fleet-box.available { background: var(--teal-bg); }
+    .fleet-box.resting   { background: var(--gray-bg); }
+    .fleet-box.offline   { background: var(--red-bg); }
+    .fleet-box-val {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 30px; font-weight: 800; line-height: 1;
+    }
+    .fleet-box.on-job    .fleet-box-val { color: var(--green); }
+    .fleet-box.available .fleet-box-val { color: var(--teal); }
+    .fleet-box.resting   .fleet-box-val { color: var(--gray); }
+    .fleet-box.offline   .fleet-box-val { color: var(--red); }
+    .fleet-box-lbl {
+      font-size: 10px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.8px;
+      margin-top: 4px; color: var(--text-muted);
+    }
+
+    /* SECTION CARDS */
+    .section-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+    }
+    .section-title { font-size: 13px; font-weight: 700; color: var(--text); }
+    .section-link {
+      font-size: 12px; font-weight: 600; color: var(--green); text-decoration: none;
+    }
+    .section-link:hover { text-decoration: underline; }
+
+    /* TABLES */
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      padding: 10px 20px;
+      font-size: 10px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.8px;
+      color: var(--text-muted); border-bottom: 1px solid var(--border); text-align: left;
+    }
+    td { padding: 12px 20px; border-bottom: 1px solid #f5f7f5; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafcfa; }
+
+    /* BADGES */
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .badge.offered    { background: var(--yellow-bg); color: var(--yellow); }
+    .badge.accepted   { background: var(--blue-bg);   color: var(--blue); }
+    .badge.completed  { background: var(--green-bg);  color: var(--green); }
+    .badge.failed     { background: var(--red-bg);    color: var(--red); }
+    .badge.en_route   { background: rgba(167,139,250,0.1); color: #7c3aed; }
+    .badge.available  { background: var(--green-bg);  color: var(--green); }
+    .badge.on_job     { background: var(--blue-bg);   color: var(--blue); }
+    .badge.offline    { background: var(--gray-bg);   color: var(--gray); }
+    .badge.cancelled  { background: var(--red-bg);    color: var(--red); }
+    .badge.pending    { background: var(--yellow-bg); color: var(--yellow); }
+    .badge.arrived_at_customer { background: var(--teal-bg); color: var(--teal); }
+    .badge.loading    { background: var(--blue-bg);   color: var(--blue); }
+    .badge.en_route_to_shop { background: rgba(167,139,250,0.1); color: #7c3aed; }
+    .badge.arrived_at_shop  { background: var(--green-bg); color: var(--green); }
+
+    /* RIGHT RAIL */
+    .right-rail {
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      overflow: hidden; background: var(--bg);
+    }
+    .rail-section { border-bottom: 1px solid var(--border); }
+    .rail-section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 18px;
+      font-size: 12px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.8px;
+      color: var(--text-muted);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    #map { height: 310px; background: #e8f0e8; }
+    .rail-notifications {
+      flex: 1; overflow-y: auto;
+      background: var(--surface);
+      padding: 14px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+
+    /* PEAK BANNER */
+    #peak-banner {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--red-bg);
+      border: 1px solid rgba(239,68,68,0.25);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      font-size: 13px; color: var(--red); font-weight: 600;
+    }
+    #peak-banner.off { display: none; }
+    .btn-peak {
+      font-size: 12px; padding: 5px 12px; border-radius: 8px; cursor: pointer;
+      border: 1px solid currentColor; background: transparent; font-weight: 700;
+      font-family: 'Outfit', sans-serif;
+    }
+    .btn-peak.on  { color: var(--red); }
+    .btn-peak.off { color: var(--green); border-color: var(--green); }
+
+    /* NOTIF ITEMS (driver roster) */
+    .notif-item {
+      display: flex; align-items: flex-start; gap: 10px;
+      background: #fafcfa; border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px;
+    }
+    .notif-icon {
+      width: 28px; height: 28px; min-width: 28px;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center; font-size: 13px;
+    }
+    .notif-title { font-size: 12px; font-weight: 700; color: var(--text); }
+    .notif-desc  { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="sidebar-brand-icon">🚛</div>
+        <div class="sidebar-brand-name">RoadReady</div>
+        <div class="sidebar-brand-sub">Dispatch Operations</div>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="/admin/dashboard" class="active">
+          <span class="nav-icon">⊞</span> Dashboard
+        </a>
+        <a href="/admin/jobs">
+          <span class="nav-icon">📋</span> Jobs
+        </a>
+        <a href="/admin/drivers">
+          <span class="nav-icon">🚗</span> Drivers
+        </a>
+        <a href="/admin/failed">
+          <span class="nav-icon">⚠️</span> Failed
+        </a>
+        <a href="/admin/analytics">
+          <span class="nav-icon">📊</span> Analytics
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <a onclick="signOut()">
+          <span class="nav-icon">↩</span> Sign Out
+        </a>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="content">
+      <div class="content-header">
+        <div>
+          <div class="content-title">Dashboard</div>
+          <div class="content-subtitle">Real-time dispatch operations overview</div>
+        </div>
+        <span class="live-pill">
+          <span id="live-dot-icon" class="live-dot"></span>
+          <span id="live-dot-label">connecting…</span>
+        </span>
+      </div>
+
+      <div id="peak-banner" class="off">
+        <span id="peak-msg">⚠️ Peak mode is ON — customers see extended wait time warning</span>
+        <button class="btn-peak on" onclick="togglePeak()">Turn Off</button>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card blue">
+          <div class="stat-label">Active Jobs</div>
+          <div class="stat-value" id="stat-active">—</div>
+          <div class="stat-badge">Currently dispatched</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-label">Available Drivers</div>
+          <div class="stat-value" id="stat-drivers">—</div>
+          <div class="stat-badge">Ready for dispatch</div>
+        </div>
+        <div class="stat-card gray">
+          <div class="stat-label">Avg ETA (7d)</div>
+          <div class="stat-value" id="stat-eta">—</div>
+          <div class="stat-badge">7-day rolling average</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-label">Failed Today</div>
+          <div class="stat-value" id="stat-failed">—</div>
+          <div class="stat-badge">No driver accepted</div>
+        </div>
+      </div>
+
+      <div class="fleet-status">
+        <div class="fleet-status-header">Fleet Status</div>
+        <div class="fleet-status-grid">
+          <div class="fleet-box on-job">
+            <div class="fleet-box-val" id="flt-on-job">—</div>
+            <div class="fleet-box-lbl">On Job</div>
+          </div>
+          <div class="fleet-box available">
+            <div class="fleet-box-val" id="flt-available">—</div>
+            <div class="fleet-box-lbl">Available</div>
+          </div>
+          <div class="fleet-box resting">
+            <div class="fleet-box-val" id="flt-resting">—</div>
+            <div class="fleet-box-lbl">Resting</div>
+          </div>
+          <div class="fleet-box offline">
+            <div class="fleet-box-val" id="flt-offline">—</div>
+            <div class="fleet-box-lbl">Offline</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-head">
+          <div class="section-title">Drivers</div>
+          <a href="/admin/drivers" class="section-link">Manage →</a>
+        </div>
+        <table>
+          <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Last GPS</th></tr></thead>
+          <tbody id="drivers-body">
+            <tr><td colspan="4" style="color:var(--text-muted);text-align:center;padding:20px;">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-card">
+        <div class="section-head">
+          <div class="section-title">Recent Jobs</div>
+          <a href="/admin/jobs" class="section-link">View all →</a>
+        </div>
+        <table>
+          <thead><tr><th>Token</th><th>Customer</th><th>Service</th><th>Driver</th><th>Status</th><th>Created</th></tr></thead>
+          <tbody id="jobs-body">
+            <tr><td colspan="6" style="color:var(--text-muted);text-align:center;padding:20px;">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- RIGHT RAIL -->
+    <div class="right-rail">
+      <div class="rail-section" style="flex-shrink:0;">
+        <div class="rail-section-head">
+          Fleet Map
+          <span style="font-size:11px;color:var(--green);font-weight:600;">● LIVE</span>
+        </div>
+        <div id="map"></div>
+      </div>
+      <div class="rail-section" style="background:var(--surface);flex-shrink:0;">
+        <div class="rail-section-head" style="border-bottom:none;">Driver Roster</div>
+      </div>
+      <div class="rail-notifications" id="driver-roster-panel">
+        <div style="color:var(--text-muted);font-size:12px;text-align:center;padding:12px;">Loading drivers…</div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const token = localStorage.getItem('rr_admin_token');
+    if (!token) location.href = '/admin';
+
+    const authHeaders = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    // ── Map ──────────────────────────────────────────────────────────────────
+    const map = L.map('map').setView([33.6, 73.1], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+    const driverMarkers = {};   // phone → { marker, label }
+    const driverLastPos = {};   // phone → {lat,lng} for movement detection
+    let mapFitted = false;
+
+    // ── Auth check helper — redirect to login on 401 ────────────────────────
+    async function apiFetch(url) {
+      const res = await fetch(url, { headers: authHeaders }).catch(() => null);
+      if (!res) return null;
+      if (res.status === 401) { signOut(); return null; }
+      return res.json().catch(() => null);
+    }
+
+    // ── Stats ────────────────────────────────────────────────────────────────
+    let _peakMode = false;
+    async function loadStats() {
+      const data = await apiFetch('/api/admin?type=stats');
+      if (!data?.ok) return;
+      document.getElementById('stat-active').textContent  = data.active_jobs;
+      document.getElementById('stat-drivers').textContent = data.available_drivers;
+      document.getElementById('stat-eta').textContent     = data.avg_eta_minutes ? data.avg_eta_minutes + ' min' : '—';
+      document.getElementById('stat-failed').textContent  = data.failed_today;
+      // Fleet status boxes
+      document.getElementById('flt-available').textContent = data.available_drivers ?? '—';
+      document.getElementById('flt-on-job').textContent    = data.active_jobs ?? '—';
+      document.getElementById('flt-resting').textContent   = '—';
+      document.getElementById('flt-offline').textContent   = '—';
+      // Peak mode banner (only shown for company admins who have peak_mode data)
+      if (data.peak_mode !== undefined) {
+        _peakMode = data.peak_mode;
+        renderPeakBanner(data.peak_mode, data.peak_message);
+      }
+    }
+
+    function renderPeakBanner(on, msg) {
+      const banner = document.getElementById('peak-banner');
+      const btn    = banner.querySelector('.btn-peak');
+      if (on) {
+        banner.classList.remove('off');
+        document.getElementById('peak-msg').textContent = `⚠️ ${msg || 'Peak mode is ON — customers see extended wait time warning'}`;
+        btn.textContent = 'Turn Off';
+        btn.className   = 'btn-peak on';
+      } else {
+        banner.classList.add('off');
+        btn.textContent = 'Turn On';
+        btn.className   = 'btn-peak off';
+      }
+    }
+
+    async function togglePeak() {
+      const res = await fetch('/api/admin?type=peak-toggle', { method: 'PUT', headers: authHeaders }).catch(() => null);
+      const data = res ? await res.json().catch(() => null) : null;
+      if (data?.ok) {
+        _peakMode = data.peak_mode;
+        renderPeakBanner(data.peak_mode, data.peak_message);
+      }
+    }
+
+    // ── Recent jobs ──────────────────────────────────────────────────────────
+    async function loadJobs() {
+      const data = await apiFetch('/api/admin?type=jobs&limit=10');
+      const { jobs } = data || {};
+      const tbody = document.getElementById('jobs-body');
+      if (!jobs || !jobs.length) { tbody.innerHTML = `<tr><td colspan="6" style="color:#64748b;text-align:center;padding:20px;">No jobs yet</td></tr>`; return; }
+      tbody.innerHTML = jobs.map(j => `
+        <tr>
+          <td><code style="font-size:11px;color:#94a3b8">${esc(j.job_token.slice(0,8))}…</code></td>
+          <td>${esc(j.customer_name || '—')}</td>
+          <td>${esc(j.issue_type || '—')}</td>
+          <td>${esc(j.driver_name || '—')}</td>
+          <td><span class="badge ${j.status}">${j.status}</span></td>
+          <td style="color:#64748b">${fmtDate(j.created_at)}</td>
+        </tr>`).join('');
+    }
+
+    // ── Build driver map icon ──────────────────────────────────────────────────
+    function makeDriverIcon(color, name, moving) {
+      const ring = moving ? `box-shadow:0 0 0 4px ${color}55,0 1px 6px rgba(0,0,0,0.5);` : 'box-shadow:0 1px 6px rgba(0,0,0,0.5);';
+      const label = esc(name || '');
+      const html = `
+        <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
+          <div style="
+            background:${color};color:#fff;font-size:10px;font-weight:700;
+            white-space:nowrap;padding:2px 6px;border-radius:4px;
+            margin-bottom:3px;${ring.includes('box-shadow') ? '' : ''}
+            box-shadow:0 1px 4px rgba(0,0,0,0.4);
+          ">${label}</div>
+          <div style="width:14px;height:14px;background:${color};border-radius:50%;border:2px solid #fff;${ring}"></div>
+        </div>`;
+      return L.divIcon({ className: '', html, iconSize: [14, 28], iconAnchor: [7, 28] });
+    }
+
+    // ── Render map markers from SSE driver list ───────────────────────────────
+    function renderMap(drivers) {
+      let hasAny = false;
+
+      for (const d of drivers) {
+        const lat = d.lat != null ? parseFloat(d.lat) : null;
+        const lng = d.lng != null ? parseFloat(d.lng) : null;
+
+        // Remove marker for offline drivers or those without GPS
+        if (d.status === 'offline' || !lat || !lng) {
+          if (driverMarkers[d.phone_number]) {
+            map.removeLayer(driverMarkers[d.phone_number]);
+            delete driverMarkers[d.phone_number];
+          }
+          delete driverLastPos[d.phone_number];
+          continue;
+        }
+
+        hasAny = true;
+        const prev   = driverLastPos[d.phone_number];
+        const moving = prev && (Math.abs(prev.lat - lat) > 0.00005 || Math.abs(prev.lng - lng) > 0.00005);
+        driverLastPos[d.phone_number] = { lat, lng };
+
+        const color  = d.status === 'available' ? '#16a34a' : d.status === 'on_job' ? '#3b82f6' : '#64748b';
+        const icon   = makeDriverIcon(color, d.driver_name, moving);
+        const popup  = `<b>${esc(d.driver_name)}</b><br><span style="color:${color}">${d.status}</span>${lat ? `<br><small style="color:#94a3b8">${lat.toFixed(5)}, ${lng.toFixed(5)}</small>` : ''}`;
+
+        if (driverMarkers[d.phone_number]) {
+          driverMarkers[d.phone_number].setLatLng([lat, lng]).setIcon(icon).setPopupContent(popup);
+        } else {
+          driverMarkers[d.phone_number] = L.marker([lat, lng], { icon }).addTo(map).bindPopup(popup);
+        }
+      }
+
+      // Auto-fit on first paint
+      if (hasAny && !mapFitted) {
+        mapFitted = true;
+        const pts = Object.values(driverMarkers).map(m => m.getLatLng());
+        if (pts.length === 1) { map.setView(pts[0], 13); }
+        else { map.fitBounds(L.latLngBounds(pts).pad(0.3)); }
+      }
+    }
+
+    // ── Render drivers table + right-rail roster from SSE driver list ─────────
+    function renderRoster(drivers) {
+      const panel = document.getElementById('driver-roster-panel');
+      if (!drivers.length) {
+        panel.innerHTML = `<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:12px;">No drivers</div>`;
+        return;
+      }
+      panel.innerHTML = drivers.map(d => {
+        const color = d.status === 'available' ? 'var(--green)' : d.status === 'on_job' ? 'var(--blue)' : 'var(--gray)';
+        const label = d.status === 'available' ? 'Available' : d.status === 'on_job' ? 'On Route' : d.status;
+        return `
+          <div class="notif-item">
+            <div class="notif-icon" style="background:${color}22;color:${color};font-size:16px;">🚗</div>
+            <div style="flex:1;min-width:0;">
+              <div class="notif-title">${esc(d.driver_name)}</div>
+              <div class="notif-desc" style="color:${color};font-weight:600;">${label}</div>
+            </div>
+            <span class="badge ${d.status}" style="font-size:10px;">${d.status.replace('_',' ')}</span>
+          </div>`;
+      }).join('');
+    }
+
+    function renderDrivers(drivers) {
+      const tbody = document.getElementById('drivers-body');
+      if (!drivers.length) {
+        tbody.innerHTML = `<tr><td colspan="4" style="color:#64748b;text-align:center;padding:16px;">No drivers</td></tr>`;
+        renderRoster([]);
+        return;
+      }
+      tbody.innerHTML = drivers.map(d => `
+        <tr>
+          <td style="font-weight:600">${esc(d.driver_name)}</td>
+          <td style="color:#94a3b8;font-size:12px">${esc(d.phone_number)}</td>
+          <td><span class="badge ${d.status}">${d.status}</span></td>
+          <td style="color:#64748b;font-size:12px">${d.gps_at ? fmtDate(d.gps_at) : '—'}</td>
+        </tr>`).join('');
+      renderRoster(drivers);
+    }
+
+    // ── Live SSE stream — real-time driver status + positions ─────────────────
+    // EventSource can't set headers, so pass token as ?auth= param (admin.js accepts both)
+    let liveEs = null;
+
+    function startLiveStream() {
+      if (liveEs) { liveEs.close(); liveEs = null; }
+
+      const url = `/api/admin?type=live-map&auth=${encodeURIComponent(token)}`;
+      liveEs = new EventSource(url);
+
+      liveEs.onopen = () => {
+        document.getElementById('live-dot-icon').className = 'live-on';
+        document.getElementById('live-dot-label').textContent = 'Live';
+        document.getElementById('live-dot-label').style.color = '#4ade80';
+      };
+
+      liveEs.onmessage = e => {
+        try {
+          const data = JSON.parse(e.data);
+          if (!data?.drivers) return;
+          renderMap(data.drivers);
+          renderDrivers(data.drivers);
+        } catch {}
+      };
+
+      liveEs.onerror = () => {
+        // EventSource auto-reconnects — just update the indicator
+        document.getElementById('live-dot-icon').className = '';
+        document.getElementById('live-dot-icon').style.background = '#f87171';
+        document.getElementById('live-dot-label').textContent = 'reconnecting…';
+        document.getElementById('live-dot-label').style.color = '#64748b';
+      };
+    }
+
+    // ── Pusher live map (Phase 3) — per-driver updates without SSE reconnect gap ─
+    async function startPusher() {
+      try {
+        const res = await apiFetch('/api/admin?type=pusher-config');
+        if (!res?.key || !res?.cluster) return; // not configured — SSE handles it
+
+        const pusher  = new Pusher(res.key, { cluster: res.cluster });
+        const channel = pusher.subscribe('admin-drivers');
+
+        channel.bind('driver-update', data => {
+          if (!data.phone) return;
+          const lat = data.lat != null ? parseFloat(data.lat) : null;
+          const lng = data.lng != null ? parseFloat(data.lng) : null;
+
+          if (!lat || !lng || data.status === 'offline') {
+            if (driverMarkers[data.phone]) {
+              map.removeLayer(driverMarkers[data.phone]);
+              delete driverMarkers[data.phone];
+            }
+            delete driverLastPos[data.phone];
+            return;
+          }
+
+          const prev   = driverLastPos[data.phone];
+          const moving = prev && (Math.abs(prev.lat - lat) > 0.00005 || Math.abs(prev.lng - lng) > 0.00005);
+          driverLastPos[data.phone] = { lat, lng };
+
+          const color  = data.status === 'available' ? '#16a34a' : data.status === 'on_job' ? '#3b82f6' : '#64748b';
+          const name   = data.driver_name || data.phone;
+          const icon   = makeDriverIcon(color, name, moving);
+          const popup  = `<b>${esc(name)}</b><br><span style="color:${color}">${data.status}</span><br><small style="color:#94a3b8">${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`;
+
+          if (driverMarkers[data.phone]) {
+            driverMarkers[data.phone].setLatLng([lat, lng]).setIcon(icon).setPopupContent(popup);
+          } else {
+            driverMarkers[data.phone] = L.marker([lat, lng], { icon }).addTo(map).bindPopup(popup);
+          }
+        });
+
+        // Subscribe to job completions — instantly refresh jobs table
+        const jobsChannel = pusher.subscribe('admin-jobs');
+        jobsChannel.bind('job-completed', () => {
+          loadJobs();
+          loadStats(); // update Active Jobs count
+        });
+      } catch {}
+    }
+
+    // ── Init ──────────────────────────────────────────────────────────────────
+    loadStats();
+    loadJobs();
+    startLiveStream();                 // real-time: replaces loadDrivers + updateMap intervals
+    startPusher();                     // Phase 3: instant marker updates via WebSocket
+    setInterval(loadStats, 15000);     // stats refresh every 15s (low-frequency is fine)
+
+    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function fmtDate(iso) { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' ' + d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); }
+    function signOut() { localStorage.removeItem('rr_admin_token'); localStorage.removeItem('rr_admin_name'); location.href = '/admin'; }
+  </script>
+</body>
+</html>

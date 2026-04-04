@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Jobs</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .topbar { background: #1e293b; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; }
+    .topbar-title { font-size: 16px; font-weight: 800; }
+    .nav { display: flex; gap: 6px; }
+    .nav a { font-size: 13px; color: #94a3b8; text-decoration: none; padding: 6px 12px; border-radius: 8px; }
+    .nav a:hover { background: #334155; }
+    .nav a.active { background: #16a34a; color: #fff; }
+    .signout { font-size: 13px; color: #64748b; cursor: pointer; padding: 6px 12px; border: 1px solid #334155; border-radius: 8px; }
+
+    .toolbar { padding: 16px 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    select { padding: 9px 14px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f1f5f9; font-size: 13px; }
+    .btn-load { padding: 9px 18px; background: #16a34a; color: #fff; border: none; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+
+    .section { padding: 0 20px 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; background: #1e293b; border-radius: 12px; overflow: hidden; }
+    th { text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; background: #1e293b; border-bottom: 1px solid #334155; }
+    td { padding: 12px 16px; border-bottom: 1px solid #334155; }
+    tr { cursor: pointer; }
+    tr:hover td { background: #0f172a; }
+
+    .badge { display: inline-flex; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; }
+    .badge.offered   { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .badge.accepted  { background: rgba(96,165,250,0.15); color: #60a5fa; }
+    .badge.completed { background: rgba(74,222,128,0.15); color: #4ade80; }
+    .badge.failed    { background: rgba(248,113,113,0.15); color: #f87171; }
+    .badge.en_route  { background: rgba(167,139,250,0.15); color: #a78bfa; }
+    .badge.arrived   { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .badge.cancelled { background: rgba(148,163,184,0.15); color: #94a3b8; }
+    .btn-cancel { margin-top: 20px; width: 100%; padding: 12px; background: #7f1d1d; color: #fca5a5; border: 1px solid #991b1b; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .btn-cancel:hover { background: #991b1b; }
+
+    /* Detail drawer */
+    .drawer { position: fixed; top: 0; right: -420px; width: 420px; height: 100%; background: #1e293b; border-left: 1px solid #334155; padding: 24px; overflow-y: auto; transition: right 0.3s; z-index: 100; }
+    .drawer.open { right: 0; }
+    .drawer-close { float: right; font-size: 20px; cursor: pointer; color: #64748b; }
+    .drawer h3 { font-size: 16px; font-weight: 800; margin-bottom: 16px; }
+    .field-row { margin-bottom: 12px; }
+    .field-lbl { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 3px; }
+    .field-val { font-size: 14px; }
+    .timeline { margin-top: 20px; }
+    .tl-item { display: flex; gap: 12px; margin-bottom: 14px; }
+    .tl-dot { width: 10px; height: 10px; border-radius: 50%; background: #16a34a; flex-shrink: 0; margin-top: 5px; }
+    .tl-event { font-size: 13px; font-weight: 600; }
+    .tl-meta { font-size: 11px; color: #64748b; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-title">RoadReady Admin</div>
+    <div class="nav">
+      <a href="/admin/dashboard">Dashboard</a>
+      <a href="/admin/drivers">Drivers</a>
+      <a href="/admin/jobs" class="active">Jobs</a>
+      <a href="/admin/failed">Failed</a>
+      <a href="/admin/analytics">Analytics</a>
+    </div>
+    <span class="signout" onclick="signOut()">Sign Out</span>
+  </div>
+
+  <div class="toolbar">
+    <select id="status-filter" onchange="load()">
+      <option value="">All Statuses</option>
+      <option value="offered">Offered</option>
+      <option value="accepted">Accepted</option>
+      <option value="en_route">En Route</option>
+      <option value="arrived">Arrived</option>
+      <option value="completed">Completed</option>
+      <option value="failed">Failed</option>
+      <option value="cancelled">Cancelled</option>
+    </select>
+    <button class="btn-load" onclick="load()">Refresh</button>
+  </div>
+
+  <div class="section">
+    <table>
+      <thead><tr><th>Token</th><th>Customer</th><th>Service</th><th>Driver</th><th>ETA</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody id="body"><tr><td colspan="7" style="color:#64748b;text-align:center;padding:24px;">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- Detail drawer -->
+  <div class="drawer" id="drawer">
+    <span class="drawer-close" onclick="closeDrawer()">✕</span>
+    <h3>Job Detail</h3>
+    <div id="drawer-content">Loading…</div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('rr_admin_token');
+    if (!token) location.href = '/admin';
+    const H = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    async function load() {
+      const status = document.getElementById('status-filter').value;
+      const url = status ? `/api/admin?type=jobs&status=${status}&limit=50` : '/api/admin?type=jobs&limit=50';
+      const res  = await fetch(url, { headers: H }).catch(() => null);
+      if (!res) return;
+      const { jobs } = await res.json();
+      const tbody = document.getElementById('body');
+      if (!jobs?.length) { tbody.innerHTML = `<tr><td colspan="7" style="color:#64748b;text-align:center;padding:24px;">No jobs found</td></tr>`; return; }
+      tbody.innerHTML = jobs.map(j => `
+        <tr onclick="openDetail('${esc(j.job_token)}')">
+          <td><code style="font-size:11px;color:#94a3b8">${esc(j.job_token.slice(0,8))}…</code></td>
+          <td>${esc(j.customer_name || '—')}</td>
+          <td>${esc(j.issue_type || '—')}</td>
+          <td>${esc(j.driver_name || '—')}</td>
+          <td style="color:#94a3b8">${j.eta_minutes ? j.eta_minutes + ' min' : '—'}</td>
+          <td><span class="badge ${j.status}">${j.status}</span></td>
+          <td style="color:#64748b;font-size:12px">${fmtDate(j.created_at)}</td>
+        </tr>`).join('');
+    }
+
+    async function openDetail(jobToken) {
+      document.getElementById('drawer').classList.add('open');
+      document.getElementById('drawer-content').innerHTML = 'Loading…';
+      const res  = await fetch(`/api/admin?type=jobs&token=${encodeURIComponent(jobToken)}`, { headers: H }).catch(() => null);
+      if (!res) return;
+      const { job, events } = await res.json();
+      if (!job) { document.getElementById('drawer-content').innerHTML = 'Not found'; return; }
+
+      document.getElementById('drawer-content').innerHTML = `
+        <div class="field-row"><div class="field-lbl">Token</div><div class="field-val" style="font-size:11px;word-break:break-all;color:#94a3b8">${esc(job.job_token)}</div></div>
+        <div class="field-row"><div class="field-lbl">Status</div><div class="field-val"><span class="badge ${job.status}">${job.status}</span></div></div>
+        <div class="field-row"><div class="field-lbl">Customer</div><div class="field-val">${esc(job.customer_name || '—')} ${job.customer_phone ? `(${esc(job.customer_phone)})` : ''}</div></div>
+        <div class="field-row"><div class="field-lbl">Service</div><div class="field-val">${esc(job.issue_type || '—')}</div></div>
+        <div class="field-row"><div class="field-lbl">Driver</div><div class="field-val">${esc(job.driver_name || '—')} ${job.driver_phone ? `(${esc(job.driver_phone)})` : ''}</div></div>
+        <div class="field-row"><div class="field-lbl">ETA</div><div class="field-val">${job.eta_minutes ? job.eta_minutes + ' min' : '—'}</div></div>
+        <div class="field-row"><div class="field-lbl">Created</div><div class="field-val">${fmtDate(job.created_at)}</div></div>
+        ${job.accepted_at ? `<div class="field-row"><div class="field-lbl">Accepted</div><div class="field-val">${fmtDate(job.accepted_at)}</div></div>` : ''}
+        ${job.completed_at ? `<div class="field-row"><div class="field-lbl">Completed</div><div class="field-val">${fmtDate(job.completed_at)}</div></div>` : ''}
+        ${['offered','accepted','en_route'].includes(job.status) ? `<button class="btn-cancel" onclick="cancelJob('${esc(job.job_token)}')">Cancel Job</button>` : ''}
+        <div class="timeline">
+          <div class="field-lbl" style="margin-bottom:12px;">Timeline</div>
+          ${(events || []).map(e => `<div class="tl-item"><div class="tl-dot"></div><div><div class="tl-event">${esc(e.event_type)}</div><div class="tl-meta">${esc(e.actor || '')} · ${fmtDate(e.created_at)}</div></div></div>`).join('')}
+          ${!events?.length ? '<div style="color:#64748b;font-size:13px;">No events recorded</div>' : ''}
+        </div>`;
+    }
+
+    async function cancelJob(jobToken) {
+      if (!confirm('Cancel this job? The driver will be released and notified.')) return;
+      const res  = await fetch('/api/admin?type=cancel-job', {
+        method: 'POST', headers: H,
+        body: JSON.stringify({ token: jobToken, reason: 'admin_cancel' }),
+      }).catch(() => null);
+      if (!res) return alert('Request failed');
+      const data = await res.json();
+      if (data.ok) { closeDrawer(); load(); }
+      else alert('Cancel failed: ' + (data.error || 'unknown error'));
+    }
+
+    function closeDrawer() { document.getElementById('drawer').classList.remove('open'); }
+    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function fmtDate(iso) { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' ' + d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); }
+    function signOut() { localStorage.removeItem('rr_admin_token'); location.href = '/admin'; }
+    load();
+  </script>
+</body>
+</html>

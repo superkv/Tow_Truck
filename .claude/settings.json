@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "n8n-mcp": {
+      "command": "npx",
+      "args": ["n8n-mcp"],
+      "env": {
+        "MCP_MODE": "stdio",
+        "LOG_LEVEL": "error",
+        "DISABLE_CONSOLE_OUTPUT": "true",
+        "N8N_API_URL": "https://eloise-uncomplicated-nonhedonically.ngrok-free.dev",
+        "N8N_API_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxOWZiYTI0Ny1jOWVmLTQwMjUtYTc2Mi1hMTE1ZWUwM2I4ODMiLCJpc3MiOiJuOG4iLCJhdWQiOiJwdWJsaWMtYXBpIiwianRpIjoiN2U2NWYzNDQtYzllMS00ZDU4LWI2OWQtZWVlNWM0YWI1YmEzIiwiaWF0IjoxNzczMzU2OTQ3LCJleHAiOjE3NzU4ODAwMDB9.uiFRNzE1zxKzYngPOFM2FXdMOT9W19rtP3Niv_mKedc",
+        "RETELL_API_KEY": "key_1840509d8a8a471becc9356f9ee9",
+        "GOOGLE_MAPS_API_KEY": "AIzaSyCm2J19q0UO2GHMRNekjbdyzKEgFeYAJFI"
+      }
+    }
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "name": "2. Driver Response Handler",
+  "nodes": [
+    {
+      "id": "wf2-node-001",
+      "name": "Driver Response Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "81b22e3e-bba5-4758-a151-9d18befd948f",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "driver-response",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "wf2-node-002",
+      "name": "Forward to Vercel Accept",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://tracking-app-jade-nine.vercel.app/api/driver-accept",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $json.query.token }}"
+            },
+            {
+              "name": "action",
+              "value": "={{ $json.query.action }}"
+            },
+            {
+              "name": "driver",
+              "value": "={{ $json.query.driver || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "wf2-node-003",
+      "name": "Respond to Driver",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        600,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Driver Response Webhook": {
+      "main": [
+        [
+          {
+            "node": "Forward to Vercel Accept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward to Vercel Accept": {
+      "main": [
+        [
+          {
+            "node": "Respond to Driver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

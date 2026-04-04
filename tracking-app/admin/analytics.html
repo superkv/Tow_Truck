@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Analytics</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; background: #0f172a; font-family: system-ui, sans-serif; color: #f1f5f9; }
+    .topbar { background: #1e293b; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; }
+    .topbar-title { font-size: 16px; font-weight: 800; }
+    .nav { display: flex; gap: 6px; }
+    .nav a { font-size: 13px; color: #94a3b8; text-decoration: none; padding: 6px 12px; border-radius: 8px; }
+    .nav a:hover { background: #334155; }
+    .nav a.active { background: #16a34a; color: #fff; }
+    .signout { font-size: 13px; color: #64748b; cursor: pointer; padding: 6px 12px; border: 1px solid #334155; border-radius: 8px; }
+
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 20px; }
+    .stat-card { background: #1e293b; border-radius: 12px; padding: 20px; border: 1px solid #334155; }
+    .stat-val  { font-size: 32px; font-weight: 800; }
+    .stat-lbl  { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .stat-card.green .stat-val { color: #4ade80; }
+    .stat-card.blue  .stat-val { color: #60a5fa; }
+    .stat-card.red   .stat-val { color: #f87171; }
+
+    .section { padding: 0 20px 28px; }
+    .section-title { font-size: 13px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 12px; }
+    .section-sub { font-size: 12px; color: #475569; font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 8px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 10px 12px; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #334155; }
+    td { padding: 12px; border-bottom: 1px solid #1e293b; vertical-align: middle; }
+    tr:hover td { background: #1e293b; }
+
+    .bar-wrap { display: flex; align-items: center; gap: 8px; }
+    .bar { height: 6px; border-radius: 3px; background: #16a34a; min-width: 2px; }
+    .bar.failed { background: #ef4444; }
+
+    .medal { font-size: 16px; margin-right: 4px; }
+    .pct { font-size: 11px; color: #64748b; }
+
+    @media (max-width: 600px) { .stats { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-title">RoadReady Admin</div>
+    <div class="nav">
+      <a href="/admin/dashboard">Dashboard</a>
+      <a href="/admin/drivers">Drivers</a>
+      <a href="/admin/jobs">Jobs</a>
+      <a href="/admin/failed">Failed</a>
+      <a href="/admin/analytics" class="active">Analytics</a>
+    </div>
+    <span class="signout" onclick="signOut()">Sign Out</span>
+  </div>
+
+  <!-- 30-day summary cards -->
+  <div class="stats">
+    <div class="stat-card blue"><div class="stat-val" id="s-total">—</div><div class="stat-lbl">Total Jobs (30d)</div></div>
+    <div class="stat-card green"><div class="stat-val" id="s-completed">—</div><div class="stat-lbl">Completed (30d)</div></div>
+    <div class="stat-card red"><div class="stat-val" id="s-failed">—</div><div class="stat-lbl">Failed / Declined (30d)</div></div>
+    <div class="stat-card"><div class="stat-val" id="s-eta">—</div><div class="stat-lbl">Avg ETA · Avg Accept Time</div></div>
+  </div>
+
+  <!-- Driver leaderboard -->
+  <div class="section">
+    <div class="section-title">Driver Leaderboard <span class="section-sub">last 30 days</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Driver</th>
+          <th>Total Jobs</th>
+          <th>Completed</th>
+          <th>Rate</th>
+          <th>Avg Job Time</th>
+          <th>⭐ Rating</th>
+        </tr>
+      </thead>
+      <tbody id="leaderboard-body">
+        <tr><td colspan="7" style="color:#64748b;text-align:center;padding:20px;">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Jobs per day -->
+  <div class="section">
+    <div class="section-title">Jobs Per Day <span class="section-sub">last 30 days</span></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Total</th>
+          <th>Completed</th>
+          <th>Failed</th>
+          <th>Avg ETA</th>
+          <th>Volume</th>
+        </tr>
+      </thead>
+      <tbody id="daily-body">
+        <tr><td colspan="6" style="color:#64748b;text-align:center;padding:20px;">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('rr_admin_token');
+    if (!token) location.href = '/admin';
+
+    async function load() {
+      const res = await fetch('/api/admin?type=analytics', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.status === 401) { signOut(); return; }
+      const data = await res.json();
+      if (!data.ok) return;
+
+      const { summary, avg_accept, leaderboard, jobs_by_day } = data;
+
+      // Summary cards
+      document.getElementById('s-total').textContent     = summary.total_30d     ?? '—';
+      document.getElementById('s-completed').textContent = summary.completed_30d ?? '—';
+      document.getElementById('s-failed').textContent    = summary.failed_30d    ?? '—';
+      const eta    = summary.avg_eta_30d     ? summary.avg_eta_30d + ' min ETA' : '—';
+      const accept = avg_accept.avg_accept_min != null ? avg_accept.avg_accept_min + ' min accept' : null;
+      document.getElementById('s-eta').textContent = accept ? eta + ' / ' + accept : eta;
+
+      // Leaderboard
+      const ltbody = document.getElementById('leaderboard-body');
+      if (!leaderboard.length) {
+        ltbody.innerHTML = `<tr><td colspan="7" style="color:#64748b;text-align:center;padding:20px;">No data yet</td></tr>`;
+      } else {
+        const medals = ['🥇','🥈','🥉'];
+        ltbody.innerHTML = leaderboard.map((d, i) => {
+          const rate = d.total ? Math.round(d.completed / d.total * 100) : 0;
+          const rateColor = rate >= 80 ? '#4ade80' : rate >= 50 ? '#fbbf24' : '#f87171';
+          const avgRating = d.avg_rating != null ? parseFloat(d.avg_rating).toFixed(1) : null;
+          const ratingStars = avgRating ? '⭐ ' + avgRating : '—';
+          return `<tr>
+            <td style="color:#64748b;font-size:12px">${medals[i] || (i+1)}</td>
+            <td style="font-weight:600">${esc(d.driver_name || d.driver_phone)}</td>
+            <td>${d.total}</td>
+            <td style="color:#4ade80;font-weight:700">${d.completed}</td>
+            <td><span style="color:${rateColor};font-weight:700">${rate}%</span></td>
+            <td style="color:#94a3b8">${d.avg_mins != null ? d.avg_mins + ' min' : '—'}</td>
+            <td style="color:#fbbf24;font-weight:600">${ratingStars}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      // Jobs per day
+      const dbody = document.getElementById('daily-body');
+      if (!jobs_by_day.length) {
+        dbody.innerHTML = `<tr><td colspan="6" style="color:#64748b;text-align:center;padding:20px;">No data yet</td></tr>`;
+      } else {
+        const maxTotal = Math.max(...jobs_by_day.map(d => d.total), 1);
+        dbody.innerHTML = jobs_by_day.map(d => {
+          const pct     = Math.round(d.total / maxTotal * 100);
+          const failPct = d.total ? Math.round(d.failed / d.total * 100) : 0;
+          return `<tr>
+            <td style="color:#94a3b8">${fmtDay(d.day)}</td>
+            <td style="font-weight:700">${d.total}</td>
+            <td style="color:#4ade80">${d.completed}</td>
+            <td style="color:${d.failed ? '#f87171' : '#64748b'}">${d.failed || '—'}</td>
+            <td style="color:#94a3b8">${d.avg_eta != null ? d.avg_eta + ' min' : '—'}</td>
+            <td>
+              <div class="bar-wrap">
+                <div class="bar" style="width:${pct}px"></div>
+                ${d.failed ? `<div class="bar failed" style="width:${failPct * pct / 100}px"></div>` : ''}
+                <span class="pct">${pct}%</span>
+              </div>
+            </td>
+          </tr>`;
+        }).join('');
+      }
+    }
+
+    load();
+
+    function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function fmtDay(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', weekday: 'short' });
+    }
+    function signOut() { localStorage.removeItem('rr_admin_token'); localStorage.removeItem('rr_admin_name'); location.href = '/admin'; }
+  </script>
+</body>
+</html>

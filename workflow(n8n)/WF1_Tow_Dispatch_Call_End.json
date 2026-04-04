@@ -1,0 +1,243 @@
+{
+  "name": "1. Tow Dispatch \u2014 Call End",
+  "nodes": [
+    {
+      "id": "wf1-node-001",
+      "name": "Retell Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "2df02b9e-472e-4dc5-8dd1-a0f541a9b2d8",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dispatch",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "wf1-node-002",
+      "name": "Extract Retell Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f001",
+              "name": "call_id",
+              "value": "={{ $json.body.call.call_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f002",
+              "name": "customer_name",
+              "value": "={{ $json.body.call.call_analysis.custom_analysis_data.customer_name || 'Customer' }}",
+              "type": "string"
+            },
+            {
+              "id": "f003",
+              "name": "customer_phone",
+              "value": "={{ $json.body.call.call_analysis.custom_analysis_data.customer_phone || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f004",
+              "name": "issue_type",
+              "value": "={{ $json.body.call.call_analysis.custom_analysis_data.issue_type || 'Tow' }}",
+              "type": "string"
+            },
+            {
+              "id": "f005",
+              "name": "urgency",
+              "value": "={{ $json.body.call.call_analysis.custom_analysis_data.urgency || 3 }}",
+              "type": "number"
+            },
+            {
+              "id": "f006",
+              "name": "vehicle_required",
+              "value": "={{ $json.body.call.call_analysis.custom_analysis_data.vehicle_required || 'standard' }}",
+              "type": "string"
+            },
+            {
+              "id": "f007",
+              "name": "job_token",
+              "value": "={{ 'job_' + $now.toMillis() + '_' + $randomInt(10000,99999) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wf1-node-003",
+      "name": "Fetch Customer GPS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://tracking-app-jade-nine.vercel.app/api/gps",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: 'get_locate', token: $('Extract Retell Data').item.json.call_id }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "wf1-node-004",
+      "name": "Build Dispatch Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const ef  = $('Extract Retell Data').first().json;\nconst gps = $('Fetch Customer GPS').first().json;\n\nconst lat = (gps.ok && gps.lat) ? parseFloat(gps.lat) : 0;\nconst lng = (gps.ok && gps.lng) ? parseFloat(gps.lng) : 0;\n\nreturn [{ json: {\n  job_token:        ef.job_token,\n  call_id:          ef.call_id,\n  customer_name:    ef.customer_name,\n  customer_phone:   ef.customer_phone,\n  issue_type:       ef.issue_type,\n  urgency:          parseInt(ef.urgency) || 3,\n  vehicle_required: ef.vehicle_required || 'standard',\n  company_id:       1,\n  customer_lat:     lat,\n  customer_lng:     lng\n}}];"
+      }
+    },
+    {
+      "id": "wf1-node-005",
+      "name": "POST to Dispatch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://tracking-app-jade-nine.vercel.app/api/dispatch",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer 324554f460f02c57f303356f1c564479b0889d10594a199e89eb36056b96e44c"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "wf1-node-006",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Retell Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Retell Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Retell Data": {
+      "main": [
+        [
+          {
+            "node": "Fetch Customer GPS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Customer GPS": {
+      "main": [
+        [
+          {
+            "node": "Build Dispatch Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dispatch Body": {
+      "main": [
+        [
+          {
+            "node": "POST to Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Dispatch": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "binaryMode": "separate"
+  }
+}

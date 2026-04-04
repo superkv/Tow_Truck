@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Rate Your Experience</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%; background: #0f172a;
+      font-family: system-ui, -apple-system, sans-serif; color: #f1f5f9;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+    }
+    .card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 20px;
+      padding: 40px 32px; width: 100%; max-width: 380px; text-align: center;
+    }
+    .icon { font-size: 52px; margin-bottom: 16px; }
+    h1 { font-size: 22px; font-weight: 800; margin-bottom: 8px; }
+    .sub { font-size: 14px; color: #64748b; margin-bottom: 32px; line-height: 1.5; }
+
+    /* Star rating */
+    .stars { display: flex; justify-content: center; gap: 10px; margin-bottom: 28px; }
+    .star {
+      font-size: 44px; cursor: pointer; color: #334155;
+      transition: color 0.15s, transform 0.15s;
+      user-select: none;
+    }
+    .star.active { color: #fbbf24; }
+    .star:hover  { transform: scale(1.15); }
+
+    .rating-label {
+      font-size: 14px; font-weight: 600; color: #94a3b8;
+      min-height: 20px; margin-bottom: 24px;
+    }
+
+    button {
+      width: 100%; padding: 15px; background: #16a34a; color: #fff;
+      border: none; border-radius: 12px; font-size: 16px; font-weight: 700;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    button:hover:not(:disabled) { opacity: 0.88; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .msg {
+      margin-top: 16px; padding: 12px 16px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; display: none; text-align: center;
+    }
+    .msg.success { background: rgba(74,222,128,0.1); color: #4ade80; }
+    .msg.error   { background: rgba(248,113,113,0.1); color: #f87171; }
+
+    .done-screen { display: none; }
+    .done-screen .done-icon { font-size: 64px; margin-bottom: 16px; }
+    .done-screen h2 { font-size: 22px; font-weight: 800; margin-bottom: 8px; }
+    .done-screen p  { font-size: 14px; color: #64748b; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="rating-view">
+      <div class="icon" id="page-icon">🚗</div>
+      <h1 id="page-title">Rate Your Driver</h1>
+      <p class="sub" id="page-sub">How was your experience with RoadReady?<br>Your feedback helps improve our service.</p>
+
+      <div class="stars" id="stars">
+        <span class="star" data-v="1" onclick="selectStar(1)">★</span>
+        <span class="star" data-v="2" onclick="selectStar(2)">★</span>
+        <span class="star" data-v="3" onclick="selectStar(3)">★</span>
+        <span class="star" data-v="4" onclick="selectStar(4)">★</span>
+        <span class="star" data-v="5" onclick="selectStar(5)">★</span>
+      </div>
+      <div class="rating-label" id="rating-label">Tap a star to rate</div>
+
+      <button id="btn" onclick="submitRating()" disabled>Submit Rating</button>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="done-screen" id="done-screen">
+      <div class="done-icon">⭐</div>
+      <h2>Thanks for rating!</h2>
+      <p>Your feedback has been recorded.<br>Thank you for choosing RoadReady.</p>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const token  = params.get('token') || '';
+    // F5: side='customer' (default) = customer rates driver
+    //     side='driver'             = driver rates customer
+    const side   = params.get('side') || 'customer';
+    let selected = 0;
+
+    const labels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent!'];
+
+    // F5: Customize UI based on who is rating whom
+    if (side === 'driver') {
+      document.getElementById('page-icon').textContent  = '👤';
+      document.getElementById('page-title').textContent = 'Rate Your Customer';
+      document.getElementById('page-sub').textContent   = 'How was your experience with this customer?\nYour feedback helps us improve.';
+    }
+
+    function selectStar(val) {
+      selected = val;
+      document.querySelectorAll('.star').forEach(s => {
+        s.classList.toggle('active', parseInt(s.dataset.v) <= val);
+      });
+      document.getElementById('rating-label').textContent = labels[val] || '';
+      document.getElementById('btn').disabled = false;
+    }
+
+    async function submitRating() {
+      if (!selected) return;
+      if (!token) { showMsg('Invalid rating link.', 'error'); return; }
+
+      const btn = document.getElementById('btn');
+      btn.disabled = true;
+      btn.textContent = 'Submitting…';
+
+      // F5: route to correct endpoint based on side
+      const endpoint = side === 'driver'
+        ? '/api/admin?type=rate-customer'
+        : '/api/admin?type=rate-job';
+
+      try {
+        const res  = await fetch(endpoint, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ token, rating: selected }),
+        });
+        const data = await res.json();
+
+        if (data.ok) {
+          document.getElementById('rating-view').style.display = 'none';
+          document.getElementById('done-screen').style.display = 'block';
+        } else {
+          showMsg(data.error || 'Could not submit. Please try again.', 'error');
+          btn.disabled = false;
+          btn.textContent = 'Submit Rating';
+        }
+      } catch {
+        showMsg('Network error. Please try again.', 'error');
+        btn.disabled = false;
+        btn.textContent = 'Submit Rating';
+      }
+    }
+
+    function showMsg(text, type) {
+      const el = document.getElementById('msg');
+      el.textContent  = text;
+      el.className    = 'msg ' + type;
+      el.style.display = 'block';
+    }
+  </script>
+</body>
+</html>

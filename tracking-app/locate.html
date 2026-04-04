@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoadReady — Share Location</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a; min-height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 24px 20px; color: #fff;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; }
+    .brand-icon {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: #16a34a; display: flex; align-items: center; justify-content: center; font-size: 20px;
+    }
+    .brand-name { font-size: 20px; font-weight: 800; }
+
+    .card {
+      background: #1e293b; border-radius: 20px;
+      width: 100%; max-width: 380px;
+      padding: 32px 28px; text-align: center;
+      border: 1px solid #334155;
+    }
+
+    /* States */
+    .state { display: none; flex-direction: column; align-items: center; gap: 16px; }
+    .state.active { display: flex; }
+
+    .state-icon { font-size: 52px; }
+    .state h2 { font-size: 20px; font-weight: 800; color: #f1f5f9; }
+    .state p  { font-size: 14px; color: #94a3b8; line-height: 1.6; }
+
+    .btn-share {
+      width: 100%; padding: 16px;
+      background: #16a34a; color: #fff;
+      border: none; border-radius: 12px;
+      font-size: 16px; font-weight: 700;
+      cursor: pointer; margin-top: 8px;
+      transition: opacity 0.2s;
+    }
+    .btn-share:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Spinner */
+    .spinner {
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 4px solid #334155; border-top-color: #16a34a;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Accuracy pill */
+    .acc-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #0f172a; border-radius: 20px;
+      padding: 6px 14px; font-size: 13px; font-weight: 600; color: #4ade80;
+      border: 1px solid #166534;
+    }
+    .acc-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
+
+    /* Shop info badge */
+    .shop-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #0f172a; border-radius: 20px;
+      padding: 6px 14px; font-size: 12px; font-weight: 600; color: #60a5fa;
+      border: 1px solid #1d4ed8; margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="brand">
+    <div class="brand-icon">🚛</div>
+    <div class="brand-name">RoadReady</div>
+  </div>
+
+  <div class="card">
+
+    <!-- Peak mode banner (hidden by default) -->
+    <div id="peak-banner" style="display:none;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#f87171;font-weight:600;text-align:center;">
+      ⚠️ <span id="peak-msg">High demand — estimated wait +10 min</span>
+    </div>
+
+    <!-- State: prompt -->
+    <div class="state active" id="s-prompt">
+      <div class="state-icon">📍</div>
+      <h2>Share your location</h2>
+      <p>So we can find the nearest tow truck driver for you. Your location is only used for this dispatch.</p>
+      <button class="btn-share" onclick="requestLocation()">Share my location</button>
+    </div>
+
+    <!-- State: getting GPS -->
+    <div class="state" id="s-loading">
+      <div class="spinner"></div>
+      <h2>Getting your location…</h2>
+      <p>Please allow location access when your browser asks.</p>
+    </div>
+
+    <!-- State: success -->
+    <div class="state" id="s-done">
+      <div class="state-icon">✅</div>
+      <h2>Location shared!</h2>
+      <p>Your driver is being assigned. You can now return to the call.</p>
+      <div class="acc-pill"><div class="acc-dot"></div> <span id="acc-text">GPS locked</span></div>
+      <div class="shop-pill" id="shop-pill" style="display:none">🔧 <span id="shop-text">Finding nearest service shop…</span></div>
+    </div>
+
+    <!-- State: error -->
+    <div class="state" id="s-error">
+      <div class="state-icon">⚠️</div>
+      <h2>Location denied</h2>
+      <p id="err-msg">Please allow location access and try again, or tell the agent your street address.</p>
+      <button class="btn-share" onclick="requestLocation()">Try again</button>
+    </div>
+
+  </div>
+
+  <script>
+    const params      = new URLSearchParams(window.location.search);
+    const token       = params.get('token') || params.get('id') || '';  // call_id or pre-token
+    const serviceType = params.get('service_type') || '';               // F8: mechanic, tire shop, etc.
+
+    function show(id) {
+      document.querySelectorAll('.state').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    function requestLocation() {
+      if (!navigator.geolocation) {
+        show('s-error');
+        document.getElementById('err-msg').textContent = 'Geolocation is not supported by your browser.';
+        return;
+      }
+      show('s-loading');
+      navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0
+      });
+    }
+
+    async function onSuccess(pos) {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const acc = Math.round(pos.coords.accuracy);
+
+      try {
+        await fetch('/api/gps', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'locate', token, lat, lng, role: 'customer' })
+        });
+      } catch (e) {
+        console.warn('GPS save failed:', e);
+      }
+
+      document.getElementById('acc-text').textContent =
+        acc < 20  ? 'High accuracy (±' + acc + 'm)' :
+        acc < 100 ? 'Good accuracy (±' + acc + 'm)' :
+                    'Approximate location (±' + acc + 'm)';
+      show('s-done');
+
+      // F8: If service_type is known, find nearest shop via Overpass API (non-blocking)
+      if (serviceType && token) {
+        findNearestShop(lat, lng, serviceType);
+      }
+    }
+
+    function onError(err) {
+      show('s-error');
+      const msgs = {
+        1: 'Location access was denied. Please allow it in your browser settings.',
+        2: 'Could not detect your location. Check your GPS signal.',
+        3: 'Location request timed out. Please try again.'
+      };
+      document.getElementById('err-msg').textContent = msgs[err.code] || 'Unknown error.';
+    }
+
+    // ── F8: Overpass API shop discovery ────────────────────────────────────────
+    const OSM_TAG_MAP = {
+      'mechanic':    '"shop"="car_repair"',
+      'tire shop':   '"shop"="tyres"',
+      'gas station': '"amenity"="fuel"',
+      'auto parts':  '"shop"="car_parts"',
+      'car wash':    '"amenity"="car_wash"',
+    };
+
+    async function findNearestShop(lat, lng, type) {
+      const shopPill = document.getElementById('shop-pill');
+      const shopText = document.getElementById('shop-text');
+      const tag = OSM_TAG_MAP[type.toLowerCase()];
+      if (!tag) return; // unknown service type — skip
+
+      shopPill.style.display = 'inline-flex';
+
+      try {
+        const query = `[out:json];node[${tag}](around:5000,${lat},${lng});out 1;`;
+        const url   = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
+        const res   = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        const data  = await res.json();
+
+        const node = data?.elements?.[0];
+        if (!node) {
+          // Fallback: try Google Places if key is available (handled server-side)
+          shopText.textContent = 'Shop found via GPS';
+          return;
+        }
+
+        const shopName    = node.tags?.name || `Nearest ${type}`;
+        const shopLat     = node.lat;
+        const shopLng     = node.lon;
+        const shopAddress = [
+          node.tags?.['addr:housenumber'],
+          node.tags?.['addr:street'],
+          node.tags?.['addr:city'],
+        ].filter(Boolean).join(', ') || null;
+
+        shopText.textContent = `🔧 ${shopName}`;
+
+        // POST shop info to backend
+        await fetch('/api/gps', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'set_shop',
+            token,
+            shop_name:    shopName,
+            shop_lat:     shopLat,
+            shop_lng:     shopLng,
+            shop_address: shopAddress,
+          }),
+        }).catch(() => {});
+
+      } catch {
+        shopPill.style.display = 'none'; // Overpass failed — silent
+      }
+    }
+
+    // Check peak mode and show banner if active
+    fetch('/api/admin?type=peak-status').then(r => r.json()).then(data => {
+      if (data?.peak_mode) {
+        document.getElementById('peak-msg').textContent = data.peak_message || 'High demand — estimated wait +10 min';
+        document.getElementById('peak-banner').style.display = 'block';
+      }
+    }).catch(() => {});
+
+    // Auto-trigger on page load (mobile UX — saves one tap)
+    window.addEventListener('load', () => {
+      if (token) requestLocation();
+    });
+  </script>
+</body>
+</html>

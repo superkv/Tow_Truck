@@ -4,13 +4,13 @@
 
 An end-to-end AI-powered tow truck dispatch and real-time tracking platform. Customers call in, an AI answers 24/7, a driver is dispatched within seconds, and the customer tracks their driver live — just like Uber.
 
-![Banner](docs/images/banner.jpg)
+![Banner](https://raw.githubusercontent.com/hamzasaleem22/Tow_Truck/main/docs/images/banner.jpg)
 
 ---
 
 ## How It Works
 
-![Flow Diagram](docs/images/flow-diagram.jpg)
+![Flow Diagram](https://raw.githubusercontent.com/hamzasaleem22/Tow_Truck/main/docs/images/flow-diagram.jpg)
 
 ### Step-by-Step Flow
 

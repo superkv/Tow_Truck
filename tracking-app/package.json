@@ -2,6 +2,9 @@
   "name": "roadready-tracking",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.development.local --env-file-if-exists=../.env.development.local dev-server.mjs"
+  },
   "dependencies": {
     "@neondatabase/serverless": "^0.9.0",
     "web-push": "^3.6.7",

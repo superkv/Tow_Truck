@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Request roadside help from RoadReady. Share your location and the nearest available driver is dispatched to you." />
+  <title>Request a Tow — RoadReady</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f172a; --card: #1e293b; --line: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --brand: #16a34a; --brand-soft: #4ade80; --danger: #f87171;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+      padding: 32px 20px 48px; line-height: 1.5;
+    }
+    header { text-align: center; margin-bottom: 24px; display: flex; flex-direction: column; gap: 4px; }
+    header h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+    header p { font-size: 14px; color: var(--muted); }
+
+    main { width: 100%; max-width: 420px; }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+      padding: 24px; display: flex; flex-direction: column; gap: 20px;
+    }
+    .step-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    label, legend { font-size: 13px; font-weight: 600; color: #cbd5e1; }
+    input[type=text], input[type=tel] {
+      width: 100%; padding: 13px 14px; font-size: 16px; color: var(--text);
+      background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+    }
+    input:focus-visible, .chip:has(input:focus-visible), button:focus-visible {
+      outline: 2px solid var(--brand-soft); outline-offset: 2px;
+    }
+    fieldset { border: none; display: flex; flex-direction: column; gap: 8px; }
+    .chips { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .chip { position: relative; }
+    .chip input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+    .chip span {
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      padding: 12px 8px; font-size: 14px; font-weight: 600; color: #cbd5e1;
+      background: var(--bg); border: 1px solid var(--line); border-radius: 12px; min-height: 46px;
+    }
+    .chip input:checked + span { border-color: var(--brand); color: var(--brand-soft); background: rgba(22,163,74,0.12); }
+
+    .loc {
+      display: flex; align-items: center; gap: 12px; padding: 14px;
+      background: var(--bg); border: 1px dashed var(--line); border-radius: 12px;
+    }
+    .loc.ok { border-style: solid; border-color: #166534; }
+    .loc-text { flex: 1; font-size: 14px; color: var(--muted); }
+    .loc.ok .loc-text { color: var(--brand-soft); }
+    .btn-loc {
+      padding: 10px 14px; font-size: 14px; font-weight: 700; color: var(--text);
+      background: transparent; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+    }
+
+    .btn-submit {
+      width: 100%; padding: 16px; font-size: 16px; font-weight: 700; color: #fff;
+      background: var(--brand); border: none; border-radius: 12px; cursor: pointer;
+    }
+    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+    .error { font-size: 14px; color: var(--danger); min-height: 1em; }
+    .fine { font-size: 12px; color: #64748b; text-align: center; }
+
+    .done { display: none; text-align: center; flex-direction: column; align-items: center; gap: 12px; }
+    .done.active { display: flex; }
+    .done h2 { font-size: 20px; font-weight: 800; }
+    .done p { font-size: 14px; color: var(--muted); }
+    .badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 56px; height: 56px; border-radius: 50%; background: rgba(22,163,74,0.15); color: var(--brand-soft);
+    }
+    .btn-link {
+      display: block; width: 100%; padding: 14px; text-align: center; text-decoration: none;
+      font-weight: 700; color: #fff; background: var(--brand); border-radius: 12px;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RoadReady</h1>
+    <p>Stuck on the road? We'll send the nearest driver.</p>
+  </header>
+
+  <main>
+    <form class="card" id="form" novalidate>
+      <div class="step-title">Your details</div>
+      <div class="field">
+        <label for="name">Name</label>
+        <input id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
+      </div>
+      <div class="field">
+        <label for="phone">Mobile number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(916) 555-0100" required />
+      </div>
+
+      <fieldset>
+        <legend>What do you need?</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="issue" value="Tow" checked /><span>Tow</span></label>
+          <label class="chip"><input type="radio" name="issue" value="Flat tire" /><span>Flat tire</span></label>
+          <label class="chip"><input type="radio" name="issue" value="Jump start" /><span>Jump start</span></label>
+          <label class="chip"><input type="radio" name="issue" value="Lockout" /><span>Lockout</span></label>
+          <label class="chip"><input type="radio" name="issue" value="Out of fuel" /><span>Out of fuel</span></label>
+          <label class="chip"><input type="radio" name="issue" value="Winch out" /><span>Winch out</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Truck type</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="vehicle" value="standard" checked /><span>Standard</span></label>
+          <label class="chip"><input type="radio" name="vehicle" value="flatbed" /><span>Flatbed</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <span class="step-title">Your location</span>
+        <div class="loc" id="loc">
+          <span class="loc-text" id="loc-text" aria-live="polite">Not shared yet</span>
+          <button type="button" class="btn-loc" id="btn-loc">Share location</button>
+        </div>
+      </div>
+
+      <p class="error" id="error" role="alert"></p>
+      <button type="submit" class="btn-submit" id="btn-submit">Request help</button>
+      <p class="fine">Your location is only used to dispatch and track this request.</p>
+    </form>
+
+    <section class="card done" id="done" aria-live="polite">
+      <span class="badge" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </span>
+      <h2 id="done-title">Request received</h2>
+      <p id="done-msg"></p>
+      <a class="btn-link" id="track-link" href="#">Track my request</a>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('form');
+    const errorEl = document.getElementById('error');
+    const submitBtn = document.getElementById('btn-submit');
+    const locBox = document.getElementById('loc');
+    const locText = document.getElementById('loc-text');
+    const locBtn = document.getElementById('btn-loc');
+    let coords = null;
+
+    function getLocation() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('Your browser does not support location sharing.'));
+        locText.textContent = 'Getting your location…';
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            const acc = Math.round(pos.coords.accuracy);
+            locBox.classList.add('ok');
+            locText.textContent = 'Location shared (±' + acc + 'm)';
+            locBtn.textContent = 'Update';
+            resolve(coords);
+          },
+          (err) => {
+            locBox.classList.remove('ok');
+            locText.textContent = 'Not shared yet';
+            const msgs = {
+              1: 'Location access was denied. Allow it in your browser settings to request help.',
+              2: 'We could not detect your location. Check your GPS signal and try again.',
+              3: 'Getting your location timed out. Please try again.',
+            };
+            reject(new Error(msgs[err.code] || 'We could not get your location.'));
+          },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        );
+      });
+    }
+
+    locBtn.addEventListener('click', () => {
+      errorEl.textContent = '';
+      getLocation().catch((e) => { errorEl.textContent = e.message; });
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.textContent = '';
+      const name = form.name.value.trim();
+      const phone = form.phone.value.trim();
+      if (name.length < 2) { errorEl.textContent = 'Please enter your name.'; form.name.focus(); return; }
+      if (phone.replace(/\D/g, '').length < 10) { errorEl.textContent = 'Please enter a valid mobile number.'; form.phone.focus(); return; }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Sending…';
+      try {
+        if (!coords) await getLocation();
+        const res = await fetch('/api/tow-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customer_name: name,
+            customer_phone: phone,
+            issue_type: form.issue.value,
+            vehicle_required: form.vehicle.value,
+            customer_lat: coords.lat,
+            customer_lng: coords.lng,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not submit your request. Please try again.');
+        showDone(data);
+      } catch (err) {
+        errorEl.textContent = err.message;
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Request help';
+      }
+    });
+
+    function showDone(data) {
+      const msg = document.getElementById('done-msg');
+      if (data.queued) {
+        document.getElementById('done-title').textContent = 'Request received';
+        msg.textContent = "No drivers are free near you right now. We've saved your request and will send the next available driver.";
+      } else {
+        document.getElementById('done-title').textContent = 'Finding your driver';
+        msg.textContent = data.eta_minutes
+          ? 'A nearby driver has been offered your job — about ' + data.eta_minutes + ' min away.'
+          : 'A nearby driver has been offered your job.';
+      }
+      document.getElementById('track-link').href = '/track?token=' + encodeURIComponent(data.job_token);
+      form.style.display = 'none';
+      document.getElementById('done').classList.add('active');
+    }
+  </script>
+</body>
+</html>

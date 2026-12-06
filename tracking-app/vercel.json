@@ -3,6 +3,7 @@
     { "source": "/accept",                "destination": "/accept.html"              },
     { "source": "/track",                 "destination": "/index.html"               },
     { "source": "/locate",                "destination": "/locate.html"              },
+    { "source": "/request",               "destination": "/request.html"             },
     { "source": "/driver",                "destination": "/driver/index.html"        },
     { "source": "/driver/home",           "destination": "/driver/home.html"         },
     { "source": "/driver/job",            "destination": "/driver/job.html"          },
